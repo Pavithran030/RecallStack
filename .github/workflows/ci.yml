@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: Typecheck, Test & Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck workspace
+        run: pnpm typecheck
+
+      - name: Run unit and API contract tests
+        run: pnpm test
+
+      - name: Build API bundle & Web app
+        run: pnpm build
+
+      - name: Verify Vercel API bundle imports cleanly
+        run: node -e "import('./api/index.mjs').then(m => { if (!m.default) process.exit(1); })"
+
+      - name: Capacitor security scan
+        working-directory: apps/app
+        run: npx --yes @capgo/capgo-sec@latest scan -e "**/assets/public/**,dist/**"

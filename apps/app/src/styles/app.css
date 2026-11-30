@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant ios (&:where(.plt-ios, .plt-ios *));
+@custom-variant android (&:where(.plt-android, .plt-android *));
+
+@theme {
+  --color-canvas: #0A0A0A;
+  --color-surface: #121212;
+  --color-elevated: #181818;
+  --color-hairline: #242424;
+  --color-accent: #FF512E;
+  --color-accent-hover: #E04422;
+  --color-tech: #58A6FF;
+  --color-ink: #F2F2F2;
+  --color-ink-secondary: #A3A3A3;
+  --color-ink-muted: #666666;
+  --color-confident: #22C55E;
+  --color-practicing: #F59E0B;
+  --color-forgot: #EF4444;
+
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --sar: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --sal: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+}
+
+@utility pt-safe {
+  padding-top: var(--sat);
+}
+
+@utility pb-safe {
+  padding-bottom: var(--sab);
+}
+
+@utility px-safe {
+  padding-left: var(--sal);
+  padding-right: var(--sar);
+}
+
+html,
+body,
+#root {
+  min-height: 100dvh;
+  background-color: #0A0A0A;
+  color: #F2F2F2;
+  font-family: var(--font-sans);
+  overscroll-behavior-y: contain;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sharp obsidian scrollbars without visual noise */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0A0A0A;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #242424;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #333333;
+}

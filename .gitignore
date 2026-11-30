@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Build Outputs
+dist/
+build/
+.turbo/
+*.tsbuildinfo
+
+# Generated Vercel API bundle (built by CI/Vercel build step)
+api/index.mjs
+api/index.mjs.map
+
+# Capacitor & Android build artifacts
+apps/app/android/app/build/
+apps/app/android/.gradle/
+apps/app/android/build/
+apps/app/android/captures/
+apps/app/android/local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+!apps/app/android/app/proguard-rules.pro
+
+# Testing & Diagnostics
+coverage/
+playwright-report/
+test-results/
+*.log
+.DS_Store
+Thumbs.db
+.neon

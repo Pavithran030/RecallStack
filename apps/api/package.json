@@ -1,0 +1,31 @@
+{
+  "name": "@recallstack/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/dev.ts",
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@google/genai": "^3.6.0",
+    "@neondatabase/serverless": "^1.2.0",
+    "@recallstack/db": "workspace:*",
+    "@recallstack/shared": "workspace:*",
+    "@vercel/functions": "^3.12.0",
+    "better-auth": "^1.7.0",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@hono/node-server": "^2.1.0",
+    "@types/node": "^26.6.11",
+    "tsup": "^9.0.0",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.0"
+  }
+}

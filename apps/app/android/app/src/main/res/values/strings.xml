@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">RecallStack</string>
+    <string name="title_activity_main">RecallStack</string>
+    <string name="package_name">dev.recallstack.app</string>
+    <string name="custom_url_scheme">dev.recallstack.app</string>
+</resources>

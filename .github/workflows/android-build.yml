@@ -1,0 +1,74 @@
+name: Android Build (CI)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/app/**'
+      - 'packages/shared/**'
+      - '.github/workflows/android-build.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/app/**'
+      - 'packages/shared/**'
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    name: Build Hardened Android APKs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web bundle for Capacitor
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || '' }}
+        run: pnpm --filter @recallstack/app build
+
+      - name: Sync Capacitor Android project
+        working-directory: apps/app
+        run: npx cap sync android
+
+      - name: Build Debug APK
+        working-directory: apps/app/android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Build R8 Minified Release APK
+        working-directory: apps/app/android
+        run: |
+          KEYSTORE_PATH="${HOME}/.android/debug.keystore"
+          if [ ! -f "$KEYSTORE_PATH" ]; then
+            mkdir -p "${HOME}/.android"
+            keytool -genkey -v -keystore "$KEYSTORE_PATH" -storepass android \
+              -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Upload APK & R8 Mapping Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: recallstack-android-builds
+          path: |
+            apps/app/android/app/build/outputs/apk/debug/*.apk
+            apps/app/android/app/build/outputs/apk/release/*.apk
+            apps/app/android/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: warn
