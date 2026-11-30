@@ -13,9 +13,7 @@ build/
 .turbo/
 *.tsbuildinfo
 
-# Generated Vercel API bundle (built by CI/Vercel build step)
-api/index.mjs
-api/index.mjs.map
+# Generated API dist outputs are ignored by dist/ above
 
 # Capacitor & Android build artifacts
 apps/app/android/app/build/

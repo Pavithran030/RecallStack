@@ -4,7 +4,7 @@ export default defineConfig({
   entry: {
     index: 'src/vercel.ts',
   },
-  outDir: '../../api',
+  outDir: 'dist',
   format: ['esm'],
   target: 'node22',
   platform: 'node',
