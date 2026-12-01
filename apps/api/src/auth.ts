@@ -12,6 +12,7 @@ export function createAuth(options: {
   secret: string;
   baseURL: string;
   trustedOrigins: string[];
+  disableSignUp?: boolean;
 }) {
   if (!options.secret || options.secret.length < 16) {
     throw new Error('BETTER_AUTH_SECRET must be set (>= 16 characters).');
@@ -29,10 +30,16 @@ export function createAuth(options: {
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,
+      disableSignUp: options.disableSignUp ?? false,
     },
     plugins: [bearer()],
     advanced: {
       useSecureCookies: options.baseURL.startsWith('https://'),
+      defaultCookieAttributes: {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: options.baseURL.startsWith('https://'),
+      },
     },
   });
 }

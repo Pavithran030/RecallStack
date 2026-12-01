@@ -1,3 +1,4 @@
+import { uuidv7 } from './id.js';
 import type { CreateItemInput, ItemType } from './types.js';
 
 export interface ParsedQuickCapture {
@@ -9,11 +10,11 @@ export interface ParsedQuickCapture {
   tags: string[];
 }
 
-const MAX_TAGS = 10;
-const MAX_TITLE_LEN = 96;
+const MAX_TAGS = 20;
+const MAX_TITLE_LEN = 200;
 
 /**
- * Normalize a tag token into lowercase kebab-safe identifier form.
+ * Normalize a tag token into lowercase kebab-safe identifier form (max 32 chars).
  */
 export function normalizeTag(raw: string): string {
   return raw
@@ -45,17 +46,27 @@ export function normalizeTags(tags: readonly string[]): string[] {
   return out;
 }
 
-function extractInlineHashtags(text: string): { strippedText: string; hashtags: string[] } {
-  const hashtags: string[] = [];
-  const strippedText = text
-    .replace(/(^|\s)#([a-zA-Z0-9_-]{1,32})\b/g, (_match, prefix: string, tag: string) => {
-      hashtags.push(tag);
-      return prefix;
-    })
-    .replace(/\s{2,}/g, ' ')
-    .trim();
+/**
+ * Extract ONLY the trailing run of `#tag` tokens outside backticks (fixes P-01).
+ * Protects preprocessor directives (`#include`), shebangs (`#!/bin/bash`), and CSS colors (`#f00`).
+ */
+function extractTrailingTagsOutsideBackticks(input: string): { textWithoutTags: string; tags: string[] } {
+  const lastBacktick = input.lastIndexOf('`');
+  const trailingMatches: string[] = [];
+  let cursor = input.trimEnd();
 
-  return { strippedText, hashtags };
+  while (cursor.length > 0) {
+    const match = /\s#([a-zA-Z0-9_-]{1,32})$/.exec(cursor);
+    if (!match) break;
+    // Never eat anything inside or before a closing backtick span
+    if (lastBacktick !== -1 && match.index < lastBacktick) {
+      break;
+    }
+    trailingMatches.unshift(match[1]!);
+    cursor = cursor.slice(0, match.index).trimEnd();
+  }
+
+  return { textWithoutTags: cursor, tags: trailingMatches };
 }
 
 function extractFencedCode(input: string): {
@@ -78,6 +89,28 @@ function extractFencedCode(input: string): {
   return { bodyWithoutFence, codeSnippet, language };
 }
 
+function findFirstSpaceDelimitedArrow(text: string): number {
+  let inBackticks = false;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === '`') {
+      inBackticks = !inBackticks;
+      continue;
+    }
+    if (!inBackticks && text.startsWith(' -> ', i)) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function unwrapBackticks(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length >= 2 && trimmed.startsWith('`') && trimmed.endsWith('`')) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
 function truncateTitle(raw: string): string {
   const singleLine = raw.replace(/\s+/g, ' ').trim();
   if (singleLine.length <= MAX_TITLE_LEN) return singleLine || 'Untitled Entry';
@@ -85,59 +118,64 @@ function truncateTitle(raw: string): string {
 }
 
 /**
- * Parse a quick command input (`> hint tag: text -> cmd`) or multiline Markdown note into
- * structured item fields for instant local persistence and API submission.
+ * Parse a quick command input (`> [hint|note] [topic:] description -> code #tag #tag`)
+ * or multiline Markdown note into structured item fields without corrupting code tokens.
  */
 export function parseQuickCapture(rawInput: string): ParsedQuickCapture {
   const trimmed = rawInput.trim();
-  const { bodyWithoutFence, codeSnippet: fencedCode, language } = extractFencedCode(trimmed);
-  const lines = bodyWithoutFence.split(/\r?\n/).map((line) => line.trimEnd());
-  const isMultilineNote = lines.filter((line) => line.trim().length > 0).length > 1 || fencedCode !== null;
+  const { textWithoutTags, tags: trailingTags } = extractTrailingTagsOutsideBackticks(trimmed);
+  const { bodyWithoutFence, codeSnippet: fencedCode, language } = extractFencedCode(textWithoutTags);
 
-  let workingText = bodyWithoutFence;
-  let explicitHint = false;
+  const nonEmptyLines = bodyWithoutFence
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const isMultilineNote = nonEmptyLines.length > 1 || fencedCode !== null;
+
+  let working = bodyWithoutFence;
+  let explicitType: ItemType | null = null;
   const rawTags: string[] = [];
 
-  const hintPrefixMatch = /^(?:>\s*)?hint\s+([^:]+):(.*)$/i.exec(workingText);
-  if (hintPrefixMatch && !isMultilineNote) {
-    explicitHint = true;
-    rawTags.push(...(hintPrefixMatch[1] ?? '').split(/[\s,]+/));
-    workingText = (hintPrefixMatch[2] ?? '').trim();
-  } else if (!isMultilineNote) {
-    const colonTagMatch = /^([a-zA-Z0-9_,-]{2,40}):\s+(.+)$/.exec(workingText);
-    if (colonTagMatch) {
-      explicitHint = true;
-      rawTags.push(...(colonTagMatch[1] ?? '').split(','));
-      workingText = (colonTagMatch[2] ?? '').trim();
-    }
+  const prefixMatch = /^>?\s*(hint|note)\b\s*(.*)$/is.exec(working);
+  if (prefixMatch) {
+    explicitType = prefixMatch[1]!.toLowerCase() === 'note' ? 'note' : 'hint';
+    working = (prefixMatch[2] ?? '').trim();
   }
 
-  const { strippedText, hashtags } = extractInlineHashtags(workingText);
-  rawTags.push(...hashtags);
+  // Optional `topic1, topic2:` prefix before description (only when not a fenced multiline block)
+  if (!fencedCode) {
+    const firstArrow = findFirstSpaceDelimitedArrow(working);
+    const searchSlice = firstArrow !== -1 ? working.slice(0, firstArrow) : working;
+    const topicMatch = /^([a-zA-Z0-9_,-]+(?:\s*,\s*[a-zA-Z0-9_-]+)*):\s*(.+)$/s.exec(searchSlice);
+    if (topicMatch) {
+      rawTags.push(...topicMatch[1]!.split(/[,\s]+/));
+      working =
+        firstArrow !== -1
+          ? `${topicMatch[2]!.trim()}${working.slice(firstArrow)}`
+          : topicMatch[2]!.trim();
+    }
+  }
 
   let codeSnippet = fencedCode;
-  let content = strippedText;
+  let content = working;
 
-  if (!codeSnippet && !isMultilineNote) {
-    const arrowIdx = strippedText.indexOf('->');
+  if (!codeSnippet) {
+    const arrowIdx = findFirstSpaceDelimitedArrow(working);
     if (arrowIdx !== -1) {
-      const left = strippedText.slice(0, arrowIdx).trim();
-      const right = strippedText.slice(arrowIdx + 2).trim().replace(/^`+|`+$/g, '');
-      if (right) {
-        codeSnippet = right;
-        content = left || right;
-      }
-    } else {
-      const backtickMatch = /`([^`]{2,200})`/.exec(strippedText);
-      if (backtickMatch?.[1]) {
-        codeSnippet = backtickMatch[1].trim();
+      const description = working.slice(0, arrowIdx).trim();
+      const rightRaw = working.slice(arrowIdx + 4).trim();
+      const extracted = unwrapBackticks(rightRaw);
+      if (extracted) {
+        codeSnippet = extracted;
+        content = description || extracted;
       }
     }
   }
 
-  const nonEmptyLines = content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  const firstLine = (nonEmptyLines[0] ?? content).replace(/^#+\s*/, '');
-  const type: ItemType = explicitHint || (!isMultilineNote && content.length <= 240) ? 'hint' : 'note';
+  rawTags.push(...trailingTags);
+
+  const firstLine = (content.split(/\r?\n/)[0] ?? content).replace(/^#+\s*/, '').trim();
+  const type: ItemType = explicitType ?? (isMultilineNote || content.length > 240 ? 'note' : 'hint');
 
   return {
     type,
@@ -150,20 +188,22 @@ export function parseQuickCapture(rawInput: string): ParsedQuickCapture {
 }
 
 /**
- * Format parsed fields into a valid CreateItemInput payload.
+ * Format parsed fields into a valid CreateItemInput payload with a client-generated UUIDv7.
  */
 export function buildCreateItemPayload(
   rawInput: string,
   overrides?: Partial<CreateItemInput>,
-): CreateItemInput {
+): CreateItemInput & { id: string } {
   const parsed = parseQuickCapture(rawInput);
   return {
+    id: overrides?.id ?? uuidv7(),
     type: overrides?.type ?? parsed.type,
     title: overrides?.title ?? parsed.title,
     content: overrides?.content ?? parsed.content,
     codeSnippet: overrides?.codeSnippet !== undefined ? overrides.codeSnippet : parsed.codeSnippet,
     language: overrides?.language !== undefined ? overrides.language : parsed.language,
     tags: normalizeTags([...(parsed.tags ?? []), ...(overrides?.tags ?? [])]),
+    private: overrides?.private ?? false,
     clientId: overrides?.clientId,
   };
 }

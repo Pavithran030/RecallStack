@@ -3,7 +3,7 @@ import { createApp } from './app.js';
 import { createAuth } from './auth.js';
 import { loadApiEnv } from './config.js';
 import { createGeminiEmbedder } from './embeddings.js';
-import { createPostgresRepository } from './repository.js';
+import { createPostgresDataAccess } from './repository.js';
 
 /**
  * Assemble the production Hono application wired to Neon DB, Better Auth, and Gemini embeddings.
@@ -16,12 +16,17 @@ export function createProductionApp(waitUntil: (promise: Promise<unknown>) => vo
     secret: env.betterAuthSecret,
     baseURL: env.betterAuthUrl,
     trustedOrigins: env.trustedOrigins,
+    disableSignUp: !env.allowPublicSignup && !env.inviteCode,
   });
 
   return createApp({
-    repo: createPostgresRepository(db),
+    data: createPostgresDataAccess(db),
     embedder: createGeminiEmbedder(env.geminiApiKey),
     trustedOrigins: env.trustedOrigins,
+    allowPublicSignup: env.allowPublicSignup,
+    inviteCode: env.inviteCode,
+    minSyncProtocol: env.minSyncProtocol,
+    dailyEmbeddingLimit: env.dailyEmbeddingLimit,
     waitUntil,
     authHandler: (req) => auth.handler(req),
     getSession: async (headers) => {

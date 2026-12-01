@@ -1,50 +1,41 @@
 import type { MiddlewareHandler } from 'hono';
+import { apiError } from './middleware/errors.js';
 
-interface Bucket {
-  count: number;
-  resetAt: number;
-}
+export type RateLimitChecker = (params: {
+  key: string;
+  maxRequests: number;
+  windowUnit: 'minute' | 'hour';
+}) => Promise<{ allowed: boolean; count: number }>;
 
 /**
- * Create a bounded sliding-bucket rate limiter keyed by authenticated user or client IP.
+ * Create a Postgres-backed rate limiter middleware scoped per user or client IP (SEC-02).
  */
 export function createRateLimiter(options: {
+  checkLimit: RateLimitChecker;
   maxRequests: number;
-  windowMs: number;
+  windowUnit?: 'minute' | 'hour';
   keyPrefix: string;
 }): MiddlewareHandler {
-  const buckets = new Map<string, Bucket>();
+  const unit = options.windowUnit === 'hour' ? 'hour' : 'minute';
 
   return async (c, next) => {
-    const now = Date.now();
-    if (buckets.size > 2000) {
-      for (const [key, bucket] of buckets) {
-        if (bucket.resetAt <= now) buckets.delete(key);
-      }
-    }
-
     const user = c.get('user' as never) as { id?: string } | undefined;
     const forwarded = c.req.header('x-forwarded-for')?.split(',')[0]?.trim();
-    const clientKey = user?.id || forwarded || 'anonymous';
-    const bucketKey = `${options.keyPrefix}:${clientKey}`;
+    const key = user?.id
+      ? `u:${user.id}:${options.keyPrefix}`
+      : `ip:${forwarded || 'anonymous'}:${options.keyPrefix}`;
 
-    const existing = buckets.get(bucketKey);
-    if (!existing || existing.resetAt <= now) {
-      buckets.set(bucketKey, { count: 1, resetAt: now + options.windowMs });
-      await next();
-      return;
+    const res = await options.checkLimit({
+      key,
+      maxRequests: options.maxRequests,
+      windowUnit: unit,
+    });
+
+    if (!res.allowed) {
+      c.header('Retry-After', unit === 'hour' ? '3600' : '60');
+      return apiError(c, 429, 'RATE_LIMITED', 'Too many requests. Please slow down.');
     }
 
-    if (existing.count >= options.maxRequests) {
-      const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
-      c.header('Retry-After', String(retryAfterSec));
-      return c.json(
-        { error: 'Too many requests. Please slow down.', code: 'RATE_LIMITED' },
-        429,
-      );
-    }
-
-    existing.count += 1;
     await next();
   };
 }

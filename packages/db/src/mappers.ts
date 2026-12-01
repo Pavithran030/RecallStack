@@ -4,9 +4,11 @@ import type { items } from './schema.js';
 export type ItemRow = typeof items.$inferSelect;
 
 /**
- * Strip heavy internal columns (embedding vector, search_vector) and map to API DTO.
+ * Strip heavy internal columns (embedding vector, search_vector, content_hash) and map to API DTO.
  */
-export function toRecallItem(row: Omit<ItemRow, 'embedding' | 'searchVector'> | Record<string, unknown>): RecallItem {
+export function toRecallItem(
+  row: Omit<ItemRow, 'embedding' | 'searchVector' | 'embeddingContentHash'> | Record<string, unknown>,
+): RecallItem {
   const r = row as Record<string, unknown>;
   const toIso = (val: unknown, fallback?: string): string => {
     if (val instanceof Date) return val.toISOString();
@@ -30,6 +32,7 @@ export function toRecallItem(row: Omit<ItemRow, 'embedding' | 'searchVector'> | 
     codeSnippet: (r.codeSnippet ?? r.code_snippet ?? null) as string | null,
     language: (r.language ?? null) as string | null,
     tags: Array.isArray(r.tags) ? r.tags.map(String) : [],
+    private: Boolean(r.private ?? false),
     masteryLevel: ((r.masteryLevel ?? r.mastery_level) as RecallItem['masteryLevel']) ?? 'new',
     easinessFactor: Number(r.easinessFactor ?? r.easiness_factor ?? 2.5),
     interval: Number(r.interval ?? 0),
@@ -39,6 +42,7 @@ export function toRecallItem(row: Omit<ItemRow, 'embedding' | 'searchVector'> | 
     embeddingStatus:
       ((r.embeddingStatus ?? r.embedding_status) as RecallItem['embeddingStatus']) ?? 'pending',
     embeddingError: (r.embeddingError ?? r.embedding_error ?? null) as string | null,
+    embeddingModel: (r.embeddingModel ?? r.embedding_model ?? null) as string | null,
     version: Number(r.version ?? 1),
     deletedAt: toNullableIso(r.deletedAt ?? r.deleted_at),
     createdAt: toIso(r.createdAt ?? r.created_at),

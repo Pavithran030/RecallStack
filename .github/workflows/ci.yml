@@ -8,7 +8,7 @@ on:
 
 jobs:
   verify:
-    name: Typecheck, Test & Build
+    name: Lint, Typecheck, Test & Build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,10 +23,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Lint architecture & boundaries
+        run: pnpm lint
+
       - name: Typecheck workspace
         run: pnpm typecheck
 
-      - name: Run unit and API contract tests
+      - name: Run unit, PGlite, LocalStore & UI contract tests
         run: pnpm test
 
       - name: Build API bundle & Web app

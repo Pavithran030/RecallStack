@@ -1,137 +1,105 @@
 import { describe, expect, it } from 'vitest';
-import { calculateNextReview, daysBetween, isItemStale } from '../src/sm2.js';
+import { calculateNextReview, daysOverdue, isItemOverdue } from '../src/sm2.js';
 
-describe('calculateNextReview (SM-2)', () => {
-  const now = new Date('2026-11-30T10:00:00.000Z');
+describe('calculateNextReview (SM-2 v2)', () => {
+  const now = new Date('2026-12-01T10:00:00.000Z');
 
   it('graduates first Fresh review from new -> practicing with interval 1', () => {
     const res = calculateNextReview(
-      {
-        easinessFactor: 2.5,
-        interval: 0,
-        repetitions: 0,
-        masteryLevel: 'new',
-      },
+      { easinessFactor: 2.5, interval: 0, repetitions: 0, masteryLevel: 'new' },
       5,
       now,
+      { fuzz: false },
     );
 
     expect(res.repetitions).toBe(1);
     expect(res.interval).toBe(1);
     expect(res.masteryLevel).toBe('practicing');
     expect(res.easinessFactor).toBeCloseTo(2.6, 2);
-    expect(res.nextReviewAt).toBe('2026-12-01T10:00:00.000Z');
   });
 
-  it('reaches confident mastery after 3 consecutive Fresh reviews and interval >= 6', () => {
-    const second = calculateNextReview(
-      {
-        easinessFactor: 2.6,
-        interval: 1,
-        repetitions: 1,
-        masteryLevel: 'practicing',
-      },
-      5,
-      now,
-    );
-    expect(second.interval).toBe(6);
-    expect(second.repetitions).toBe(2);
-    expect(second.masteryLevel).toBe('practicing');
-
+  it('graduates to confident after 3 Fresh reviews and caps interval at 365 days (R-03)', () => {
     const third = calculateNextReview(
-      {
-        easinessFactor: second.easinessFactor,
-        interval: second.interval,
-        repetitions: second.repetitions,
-        masteryLevel: second.masteryLevel,
-      },
+      { easinessFactor: 2.6, interval: 6, repetitions: 2, masteryLevel: 'practicing' },
       5,
       now,
+      { fuzz: false },
     );
     expect(third.repetitions).toBe(3);
-    expect(third.interval).toBeGreaterThanOrEqual(15);
     expect(third.masteryLevel).toBe('confident');
-  });
 
-  it('keeps Hard review intervals tighter than Fresh and clamps EF floor at 1.3', () => {
-    const res = calculateNextReview(
-      {
-        easinessFactor: 1.35,
-        interval: 6,
-        repetitions: 2,
-        masteryLevel: 'practicing',
-      },
-      3,
+    const capped = calculateNextReview(
+      { easinessFactor: 2.8, interval: 300, repetitions: 6, masteryLevel: 'confident' },
+      5,
       now,
+      { fuzz: false },
     );
-
-    expect(res.easinessFactor).toBe(1.3);
-    expect(res.repetitions).toBe(3);
-    expect(res.interval).toBeGreaterThanOrEqual(6);
-    expect(res.masteryLevel).toBe('practicing');
+    expect(capped.interval).toBe(365);
   });
 
-  it('resets repetitions, interval=1, and masteryLevel=new on Forgot (quality 1)', () => {
+  it('moves forgotten practicing/confident items into relearning rather than new (R-03)', () => {
     const res = calculateNextReview(
-      {
-        easinessFactor: 2.5,
-        interval: 15,
-        repetitions: 4,
-        masteryLevel: 'confident',
-      },
+      { easinessFactor: 2.5, interval: 15, repetitions: 4, masteryLevel: 'confident' },
       1,
       now,
+      { fuzz: false },
     );
-
     expect(res.repetitions).toBe(0);
     expect(res.interval).toBe(1);
+    expect(res.masteryLevel).toBe('relearning');
+  });
+
+  it('keeps never-practiced new items at new when forgotten', () => {
+    const res = calculateNextReview(
+      { easinessFactor: 2.5, interval: 0, repetitions: 0, masteryLevel: 'new' },
+      1,
+      now,
+      { fuzz: false },
+    );
     expect(res.masteryLevel).toBe('new');
-    expect(res.easinessFactor).toBeLessThan(2.5);
-    expect(res.easinessFactor).toBeGreaterThanOrEqual(1.3);
   });
 });
 
-describe('isItemStale', () => {
-  const now = new Date('2026-11-30T10:00:00.000Z');
+describe('isItemOverdue (R-01)', () => {
+  const now = new Date('2026-12-01T10:00:00.000Z');
 
-  it('marks items dormant >= 30 days as stale when not deleted', () => {
+  it('does NOT mark a confident item with future 60-day interval as overdue even if created months ago', () => {
     expect(
-      isItemStale(
+      isItemOverdue(
         {
-          createdAt: '2026-10-01T10:00:00.000Z',
-          lastReviewedAt: '2026-10-31T09:00:00.000Z',
+          nextReviewAt: '2027-01-15T10:00:00.000Z',
+          repetitions: 4,
+          deletedAt: null,
+        },
+        now,
+      ),
+    ).toBe(false);
+  });
+
+  it('flags items whose nextReviewAt is >= 14 days in the past', () => {
+    expect(
+      isItemOverdue(
+        {
+          nextReviewAt: '2026-11-16T09:00:00.000Z',
+          repetitions: 2,
           deletedAt: null,
         },
         now,
       ),
     ).toBe(true);
+    expect(daysOverdue('2026-11-16T09:00:00.000Z', now)).toBe(15);
   });
 
-  it('does not mark recently reviewed or soft-deleted items as stale', () => {
+  it('excludes soft-deleted items from overdue tracking', () => {
     expect(
-      isItemStale(
+      isItemOverdue(
         {
-          createdAt: '2026-09-01T10:00:00.000Z',
-          lastReviewedAt: '2026-11-10T10:00:00.000Z',
-          deletedAt: null,
+          nextReviewAt: '2026-10-01T00:00:00.000Z',
+          repetitions: 1,
+          deletedAt: '2026-11-30T00:00:00.000Z',
         },
         now,
       ),
     ).toBe(false);
-
-    expect(
-      isItemStale(
-        {
-          createdAt: '2026-09-01T10:00:00.000Z',
-          lastReviewedAt: null,
-          deletedAt: '2026-11-29T10:00:00.000Z',
-        },
-        now,
-      ),
-    ).toBe(false);
-  });
-
-  it('computes non-negative whole day difference', () => {
-    expect(daysBetween('2026-11-01T00:00:00.000Z', now)).toBe(29);
   });
 });

@@ -2,10 +2,12 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   customType,
+  date,
   halfvec,
   index,
   integer,
   pgTable,
+  primaryKey,
   real,
   text,
   timestamp,
@@ -83,8 +85,9 @@ export const items = pgTable(
     codeSnippet: text('code_snippet'),
     language: text('language'),
     tags: text('tags').array().notNull().default(sql`'{}'::text[]`),
+    private: boolean('private').notNull().default(false),
     masteryLevel: text('mastery_level')
-      .$type<'new' | 'practicing' | 'confident'>()
+      .$type<'new' | 'practicing' | 'relearning' | 'confident'>()
       .notNull()
       .default('new'),
     easinessFactor: real('easiness_factor').notNull().default(2.5),
@@ -98,6 +101,9 @@ export const items = pgTable(
       .notNull()
       .default('pending'),
     embeddingError: text('embedding_error'),
+    embeddingModel: text('embedding_model'),
+    embeddingContentHash: text('embedding_content_hash'),
+    embeddingAttempts: integer('embedding_attempts').notNull().default(0),
     searchVector: tsvector('search_vector'),
     version: integer('version').notNull().default(1),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
@@ -105,9 +111,12 @@ export const items = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
+    uniqueIndex('items_user_id_uidx').on(table.userId, table.id),
     uniqueIndex('items_user_client_id_uidx')
       .on(table.userId, table.clientId)
       .where(sql`${table.clientId} IS NOT NULL`),
+    // Non-partial change feed index so tombstones are included cleanly in /api/sync/pull (S-01)
+    index('items_user_changes_idx').on(table.userId, table.updatedAt, table.id),
     index('items_user_next_review_idx')
       .on(table.userId, table.nextReviewAt)
       .where(sql`${table.deletedAt} IS NULL`),
@@ -118,7 +127,7 @@ export const items = pgTable(
     index('items_search_vector_gin_idx').using('gin', table.searchVector),
     index('items_embedding_hnsw_idx')
       .using('hnsw', table.embedding.op('halfvec_cosine_ops'))
-      .where(sql`${table.embedding} IS NOT NULL AND ${table.deletedAt} IS NULL`),
+      .where(sql`${table.embedding} IS NOT NULL AND ${table.deletedAt} IS NULL AND ${table.embeddingStatus} = 'ready'`),
   ],
 );
 
@@ -134,8 +143,12 @@ export const reviewLogs = pgTable(
       .references(() => user.id, { onDelete: 'cascade' }),
     idempotencyKey: text('idempotency_key').notNull(),
     quality: integer('quality').$type<1 | 3 | 5>().notNull(),
-    previousMastery: text('previous_mastery').$type<'new' | 'practicing' | 'confident'>().notNull(),
-    newMastery: text('new_mastery').$type<'new' | 'practicing' | 'confident'>().notNull(),
+    previousMastery: text('previous_mastery')
+      .$type<'new' | 'practicing' | 'relearning' | 'confident'>()
+      .notNull(),
+    newMastery: text('new_mastery')
+      .$type<'new' | 'practicing' | 'relearning' | 'confident'>()
+      .notNull(),
     previousInterval: integer('previous_interval').notNull(),
     newInterval: integer('new_interval').notNull(),
     reviewedAt: timestamp('reviewed_at', { withTimezone: true }).notNull().defaultNow(),
@@ -147,6 +160,42 @@ export const reviewLogs = pgTable(
   ],
 );
 
+export const embeddingUsage = pgTable(
+  'embedding_usage',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    day: date('day').notNull(),
+    count: integer('count').notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.day] })],
+);
+
+export const rateLimits = pgTable(
+  'rate_limits',
+  {
+    key: text('key').notNull(),
+    windowStart: timestamp('window_start', { withTimezone: true }).notNull(),
+    count: integer('count').notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.key, table.windowStart] })],
+);
+
+export const clientErrors = pgTable(
+  'client_errors',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: text('user_id'),
+    route: text('route').notNull(),
+    message: text('message').notNull(),
+    stack: text('stack'),
+    clientVersion: text('client_version'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('client_errors_created_at_idx').on(table.createdAt)],
+);
+
 export const schema = {
   user,
   session,
@@ -154,4 +203,7 @@ export const schema = {
   verification,
   items,
   reviewLogs,
+  embeddingUsage,
+  rateLimits,
+  clientErrors,
 };

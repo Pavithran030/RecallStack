@@ -1,60 +1,134 @@
-import { AppShell } from './components/AppShell.js';
-import { CommandPalette } from './components/CommandPalette.js';
-import { RecallProvider, useRecall } from './context/RecallContext.js';
-import { HomePage } from './pages/HomePage.js';
-import { NoteDetailPage } from './pages/NoteDetailPage.js';
-import { ReviewPage } from './pages/ReviewPage.js';
-import { SearchPage } from './pages/SearchPage.js';
-import { SettingsPage } from './pages/SettingsPage.js';
-import { TrackerPage } from './pages/TrackerPage.js';
-import { VaultPage } from './pages/VaultPage.js';
+import { useCallback, useEffect, useState } from 'react';
+import Box from '@mui/material/Box';
+import CircularProgress from '@mui/material/CircularProgress';
+import CssBaseline from '@mui/material/CssBaseline';
+import { ThemeProvider } from '@mui/material/styles';
+import { AppShell } from './app/AppShell.js';
+import { RecallProvider, useRecall } from './app/RecallProvider.js';
+import type { ApiClient } from './data/api-client.js';
+import type { VaultFilter } from './data/local-query.js';
+import type { LocalStore } from './data/local-store/types.js';
+import { QuickCaptureDialog } from './features/capture/QuickCaptureDialog.js';
+import { ItemPage } from './features/item/ItemPage.js';
+import { ProgressPage } from './features/progress/ProgressPage.js';
+import { ReviewPage } from './features/review/ReviewPage.js';
+import { SettingsPage } from './features/settings/SettingsPage.js';
+import { TodayPage } from './features/today/TodayPage.js';
+import { VaultPage } from './features/vault/VaultPage.js';
+import { PlatformContext, type PlatformCapabilities } from './platform/index.js';
+import { appTheme } from './theme/theme.js';
 
-function RouteViewport() {
-  const { route, loading } = useRecall();
+function RouteView({
+  locationUrl,
+  onNavigate,
+  onOpenCapture,
+}: {
+  locationUrl: string;
+  onNavigate: (path: string) => void;
+  onOpenCapture: () => void;
+}) {
+  const { ready } = useRecall();
 
-  if (loading) {
+  if (!ready) {
     return (
-      <div className="space-y-4 py-8">
-        <div className="h-7 w-48 animate-pulse rounded bg-surface" />
-        <div className="h-12 w-full animate-pulse rounded bg-surface" />
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <div className="h-32 animate-pulse rounded bg-surface" />
-          <div className="h-32 animate-pulse rounded bg-surface" />
-        </div>
-      </div>
+      <Box sx={{ display: 'flex', justifyContent: 'center', py: 10 }}>
+        <CircularProgress aria-label="Loading vault" />
+      </Box>
     );
   }
 
-  switch (route.page) {
-    case 'vault':
-      return <VaultPage />;
-    case 'search':
-      return <SearchPage />;
-    case 'review':
-      return <ReviewPage />;
-    case 'tracker':
-      return <TrackerPage />;
-    case 'settings':
-      return <SettingsPage />;
-    case 'note':
-      return <NoteDetailPage />;
-    default:
-      return <HomePage />;
+  const [pathname, search = ''] = locationUrl.split('?');
+  const params = new URLSearchParams(search);
+
+  if (pathname === '/review') {
+    return <ReviewPage onNavigate={onNavigate} />;
   }
+  if (pathname === '/progress') {
+    return <ProgressPage onNavigate={onNavigate} />;
+  }
+  if (pathname === '/settings') {
+    return <SettingsPage />;
+  }
+  if (pathname === '/vault') {
+    const rawFilter = params.get('filter');
+    const filter: VaultFilter =
+      rawFilter === 'hint' || rawFilter === 'note' || rawFilter === 'overdue' ? rawFilter : 'all';
+    return (
+      <VaultPage
+        initialFilter={filter}
+        onNavigate={onNavigate}
+        onOpenCapture={onOpenCapture}
+      />
+    );
+  }
+  if (pathname?.startsWith('/item/')) {
+    const itemId = pathname.slice('/item/'.length);
+    return <ItemPage itemId={itemId} onNavigate={onNavigate} />;
+  }
+
+  return <TodayPage onNavigate={onNavigate} />;
 }
 
-/**
- * Unified single-codebase root shell serving both Web SPA/PWA and Capacitor Android.
- */
-export function App() {
+export function App({
+  platform,
+  initialPath,
+  initialStore,
+  initialApi,
+}: {
+  platform: PlatformCapabilities;
+  initialPath?: string;
+  initialStore?: LocalStore;
+  initialApi?: ApiClient;
+}) {
+  const [locationUrl, setLocationUrl] = useState(
+    () =>
+      initialPath ??
+      (typeof window !== 'undefined'
+        ? `${window.location.pathname}${window.location.search}`
+        : '/'),
+  );
+  const [captureOpen, setCaptureOpen] = useState(false);
+
+  const navigate = useCallback((nextPath: string) => {
+    setLocationUrl(nextPath);
+    if (typeof window !== 'undefined') {
+      const current = `${window.location.pathname}${window.location.search}`;
+      if (current !== nextPath) {
+        window.history.pushState(null, '', nextPath);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      setLocationUrl(`${window.location.pathname}${window.location.search}`);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const [pathnameOnly = '/'] = locationUrl.split('?');
+
   return (
-    <RecallProvider>
-      <AppShell>
-        <RouteViewport />
-      </AppShell>
-      <CommandPalette />
-    </RecallProvider>
+    <PlatformContext.Provider value={platform}>
+      <ThemeProvider theme={appTheme} defaultMode="system">
+        <CssBaseline enableColorScheme />
+        <RecallProvider initialStore={initialStore} initialApi={initialApi}>
+          <AppShell
+            pathname={pathnameOnly}
+            onNavigate={navigate}
+            onOpenCapture={() => setCaptureOpen(true)}
+          >
+            <RouteView
+              locationUrl={locationUrl}
+              onNavigate={navigate}
+              onOpenCapture={() => setCaptureOpen(true)}
+            />
+          </AppShell>
+          <QuickCaptureDialog open={captureOpen} onClose={() => setCaptureOpen(false)} />
+        </RecallProvider>
+      </ThemeProvider>
+    </PlatformContext.Provider>
   );
 }
-
-export default App;

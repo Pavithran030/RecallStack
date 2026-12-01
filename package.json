@@ -16,6 +16,9 @@
     "test": "pnpm -r test",
     "db:generate": "pnpm --filter @recallstack/db generate",
     "db:migrate": "pnpm --filter @recallstack/db migrate",
+    "admin:create-user": "pnpm --filter @recallstack/api admin:create-user",
+    "admin:reset-password": "pnpm --filter @recallstack/api admin:reset-password",
+    "lint": "eslint apps packages",
     "cap:sync": "pnpm build:app && pnpm --filter @recallstack/app cap:sync"
   },
   "dependencies": {
@@ -23,15 +26,20 @@
     "@neon/config": "^1.14.8",
     "@neon/env": "^2.1.11",
     "@neondatabase/serverless": "^1.2.0",
+    "@recallstack/shared": "workspace:*",
     "@vercel/functions": "^3.12.0",
     "better-auth": "^1.7.0",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.0",
+    "ts-fsrs": "^6.0.1",
     "zod": "^3.25.0"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "eslint": "^9.39.0",
     "prettier": "^3.6.2",
     "tsx": "^4.20.6",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.53.0"
   }
 }

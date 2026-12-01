@@ -1,17 +1,33 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { CursorInvalidError, IdCollisionError, ItemQuotaExceededError } from '@recallstack/db';
 import {
+  ITEM_SIZE_CAPS,
+  clientErrorLogSchema,
   createItemSchema,
   exportQuerySchema,
+  isUuid,
   searchQuerySchema,
   submitReviewSchema,
+  syncPullQuerySchema,
+  syncPushSchema,
   updateItemSchema,
   type RecallItem,
 } from '@recallstack/shared';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import type { z } from 'zod';
-import { buildItemEmbeddingText, type Embedder } from './embeddings.js';
+import {
+  buildItemEmbeddingText,
+  computeContentHash,
+  type Embedder,
+} from './embeddings.js';
+import { apiError } from './middleware/errors.js';
+import { requestIdMiddleware } from './middleware/request-id.js';
 import { createRateLimiter } from './rate-limit.js';
-import type { RecallRepository } from './repository.js';
+import type { RecallDataAccess } from './repository.js';
+import { scanForSecrets } from './services/secrets-scan.js';
+
+export const CURRENT_SYNC_PROTOCOL = 2;
 
 export interface AuthUser {
   id: string;
@@ -20,9 +36,13 @@ export interface AuthUser {
 }
 
 export interface ApiDeps {
-  repo: RecallRepository;
+  data: RecallDataAccess;
   embedder: Embedder;
   trustedOrigins: string[];
+  allowPublicSignup?: boolean;
+  inviteCode?: string;
+  minSyncProtocol?: number;
+  dailyEmbeddingLimit?: number;
   waitUntil: (promise: Promise<unknown>) => void;
   authHandler: (req: Request) => Promise<Response>;
   getSession: (headers: Headers) => Promise<{ user: AuthUser } | null>;
@@ -30,25 +50,34 @@ export interface ApiDeps {
 
 type Variables = {
   user: AuthUser;
+  requestId: string;
 };
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function isValidUuid(id: string): boolean {
-  return UUID_REGEX.test(id);
+function constantTimeMatch(a: string, b: string): boolean {
+  const hashA = createHash('sha256').update(a).digest();
+  const hashB = createHash('sha256').update(b).digest();
+  return timingSafeEqual(hashA, hashB);
 }
 
 async function parseBody<T>(
   c: Context,
   schema: z.ZodType<T, z.ZodTypeDef, unknown>,
 ): Promise<{ ok: true; data: T } | { ok: false; response: Response }> {
+  const rawText = await c.req.text();
+  if (Buffer.byteLength(rawText, 'utf8') > ITEM_SIZE_CAPS.maxRequestBytes) {
+    return {
+      ok: false,
+      response: apiError(c, 413, 'PAYLOAD_TOO_LARGE', 'Request body exceeds 256 KB limit.'),
+    };
+  }
+
   let raw: unknown;
   try {
-    raw = await c.req.json();
+    raw = JSON.parse(rawText);
   } catch {
     return {
       ok: false,
-      response: c.json({ error: 'Invalid JSON request body.', code: 'INVALID_JSON' }, 400),
+      response: apiError(c, 400, 'INVALID_JSON', 'Invalid JSON request body.'),
     };
   }
 
@@ -57,12 +86,11 @@ async function parseBody<T>(
     const firstIssue = parsed.error.issues[0];
     return {
       ok: false,
-      response: c.json(
-        {
-          error: firstIssue ? `${firstIssue.path.join('.') || 'body'}: ${firstIssue.message}` : 'Validation failed',
-          code: 'VALIDATION_ERROR',
-        },
+      response: apiError(
+        c,
         400,
+        'VALIDATION_ERROR',
+        firstIssue ? `${firstIssue.path.join('.') || 'body'}: ${firstIssue.message}` : 'Validation failed',
       ),
     };
   }
@@ -100,14 +128,28 @@ export function formatMarkdownExport(items: readonly RecallItem[]): string {
 }
 
 /**
- * Construct the Hono API router cleanly decoupled from runtime host for serverless & Vitest testing.
+ * Hardened Hono API router (Sync v2, Postgres rate limits, invite-only signup, secret scan, RRF search).
  */
 export function createApp(deps: ApiDeps) {
   const app = new Hono<{ Variables: Variables }>().basePath('/api');
+  const minProtocol = deps.minSyncProtocol ?? 1;
+  const dailyBudget = deps.dailyEmbeddingLimit ?? 500;
+  const checkLimit = deps.data.checkRateLimit;
+
+  app.use('*', requestIdMiddleware());
 
   app.onError((err, c) => {
+    if (err instanceof CursorInvalidError) {
+      return apiError(c, 410, 'CURSOR_INVALID', 'Sync cursor is invalid. Full resync required.');
+    }
+    if (err instanceof IdCollisionError) {
+      return apiError(c, 409, 'ID_UNAVAILABLE', err.message);
+    }
+    if (err instanceof ItemQuotaExceededError) {
+      return apiError(c, 403, 'QUOTA_EXCEEDED', err.message);
+    }
     console.error('[RecallStack API Error]', err);
-    return c.json({ error: 'Internal server error.', code: 'INTERNAL_ERROR' }, 500);
+    return apiError(c, 500, 'INTERNAL_ERROR', 'Internal server error.');
   });
 
   app.use(
@@ -118,32 +160,119 @@ export function createApp(deps: ApiDeps) {
         return deps.trustedOrigins.includes(origin) ? origin : '';
       },
       allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'Authorization', 'X-Idempotency-Key'],
-      exposeHeaders: ['set-auth-token', 'Content-Disposition'],
+      allowHeaders: [
+        'Content-Type',
+        'Authorization',
+        'X-Idempotency-Key',
+        'X-Client-Version',
+        'X-Client-Platform',
+        'X-Sync-Protocol',
+        'X-Invite-Code',
+      ],
+      exposeHeaders: ['set-auth-token', 'Content-Disposition', 'X-Request-Id'],
       credentials: true,
     }),
   );
 
-  // Auth routes powered by Better Auth (cookie sessions on Web + Bearer tokens on Android)
-  app.use('/auth/*', createRateLimiter({ maxRequests: 30, windowMs: 60_000, keyPrefix: 'auth' }));
-  app.on(['GET', 'POST', 'OPTIONS'], '/auth/*', (c) => deps.authHandler(c.req.raw));
+  // Request body cap guard for all mutating endpoints (SEC-06)
+  app.use('*', async (c, next) => {
+    const contentLength = Number(c.req.header('content-length') ?? 0);
+    if (contentLength > ITEM_SIZE_CAPS.maxRequestBytes) {
+      return apiError(c, 413, 'PAYLOAD_TOO_LARGE', 'Request body exceeds 256 KB limit.');
+    }
+    await next();
+  });
 
-  // Unauthenticated readiness health probe
+  // App-version sync protocol check (X-02)
+  app.use('*', async (c, next) => {
+    if (c.req.path === '/api/health' || c.req.path.startsWith('/api/auth/')) {
+      await next();
+      return;
+    }
+    const headerVal = c.req.header('x-sync-protocol');
+    if (headerVal !== undefined) {
+      const protocol = Number(headerVal);
+      if (!Number.isFinite(protocol) || protocol < minProtocol) {
+        return apiError(c, 426, 'UPGRADE_REQUIRED', 'Please update your app to continue syncing.', {
+          minProtocol,
+        });
+      }
+    }
+    await next();
+  });
+
+  // Zero-DB health endpoint by default (O-01); `?deep=1` tests Neon explicitly under strict rate-limit
   app.get('/health', async (c) => {
+    if (c.req.query('deep') !== '1') {
+      return c.json({
+        status: 'ok',
+        protocol: CURRENT_SYNC_PROTOCOL,
+        minProtocol,
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    const rate = await checkLimit({
+      key: `ip:${c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'health'}:health-deep`,
+      maxRequests: 10,
+      windowUnit: 'minute',
+    });
+    if (!rate.allowed) {
+      c.header('Retry-After', '60');
+      return apiError(c, 429, 'RATE_LIMITED', 'Too many deep health checks.');
+    }
+
     const start = Date.now();
     try {
-      await deps.repo.ping();
+      await deps.data.ping();
       return c.json({
         status: 'ok',
         dbLatencyMs: Date.now() - start,
+        protocol: CURRENT_SYNC_PROTOCOL,
         timestamp: new Date().toISOString(),
       });
     } catch {
-      return c.json({ status: 'degraded', code: 'DB_UNAVAILABLE' }, 503);
+      return apiError(c, 503, 'DB_UNAVAILABLE', 'Database connectivity check failed.');
     }
   });
 
-  // Require authenticated user & verify Origin for cookie-based mutations
+  // Invite-only signup guard BEFORE Better Auth (SEC-01)
+  app.post('/auth/sign-up/email', async (c, next) => {
+    if (deps.allowPublicSignup) {
+      await next();
+      return;
+    }
+    if (!deps.inviteCode) {
+      return apiError(
+        c,
+        403,
+        'SIGNUP_DISABLED',
+        'Public sign-up is disabled. Ask an administrator or run pnpm admin:create-user.',
+      );
+    }
+
+    let bodyInvite = '';
+    try {
+      const clone = c.req.raw.clone();
+      const parsed = (await clone.json()) as { inviteCode?: string };
+      bodyInvite = String(parsed.inviteCode ?? '');
+    } catch {
+      bodyInvite = '';
+    }
+    const provided = c.req.header('x-invite-code')?.trim() || bodyInvite.trim();
+    if (!provided || !constantTimeMatch(provided, deps.inviteCode)) {
+      return apiError(c, 403, 'INVITE_REQUIRED', 'Valid invite code required to register.');
+    }
+    await next();
+  });
+
+  app.use(
+    '/auth/*',
+    createRateLimiter({ checkLimit, maxRequests: 30, windowUnit: 'minute', keyPrefix: 'auth' }),
+  );
+  app.on(['GET', 'POST', 'OPTIONS'], '/auth/*', (c) => deps.authHandler(c.req.raw));
+
+  // Protect all application routes: verify session + enforce Origin CSRF on cookie mutations (SEC-04)
   app.use('*', async (c, next) => {
     const path = c.req.path;
     if (path === '/api/health' || path.startsWith('/api/auth/')) {
@@ -154,74 +283,136 @@ export function createApp(deps: ApiDeps) {
     const method = c.req.method;
     const hasBearer = Boolean(c.req.header('authorization')?.startsWith('Bearer '));
     const origin = c.req.header('origin');
-    if (
-      !hasBearer &&
-      (method === 'POST' || method === 'PATCH' || method === 'DELETE') &&
-      origin &&
-      !deps.trustedOrigins.includes(origin)
-    ) {
-      return c.json({ error: 'Untrusted request origin.', code: 'CSRF_ORIGIN_DENIED' }, 403);
+    const isMutation = method === 'POST' || method === 'PATCH' || method === 'DELETE';
+
+    if (!hasBearer && isMutation && (!origin || !deps.trustedOrigins.includes(origin))) {
+      return apiError(c, 403, 'CSRF_ORIGIN_DENIED', 'Missing or untrusted Origin header.');
     }
 
     const session = await deps.getSession(c.req.raw.headers);
     if (!session?.user) {
-      return c.json({ error: 'Authentication required.', code: 'UNAUTHORIZED' }, 401);
+      return apiError(c, 401, 'UNAUTHORIZED', 'Authentication required.');
     }
 
     c.set('user', session.user);
     await next();
   });
 
-  const scheduleEmbedding = (userId: string, item: RecallItem) => {
+  const embedSingleItem = async (userId: string, item: RecallItem) => {
+    if (item.private || item.deletedAt) return;
+    const scoped = deps.data.scoped(userId);
     const text = buildItemEmbeddingText(item);
+    const contentHash = computeContentHash(text);
+
+    await scoped.prepareForEmbedding(item.id, contentHash);
+
+    const secretCheck = scanForSecrets([item.title, item.content, item.codeSnippet]);
+    if (secretCheck.detected) {
+      await scoped.updateItemEmbedding(item.id, contentHash, {
+        status: 'failed',
+        error: `Skipped AI indexing: detected ${secretCheck.reason}`,
+      });
+      return;
+    }
+
+    const withinBudget = await scoped.claimEmbeddingBudget(dailyBudget);
+    if (!withinBudget) {
+      await scoped.updateItemEmbedding(item.id, contentHash, {
+        status: 'failed',
+        error: 'Daily AI embedding quota reached',
+      });
+      return;
+    }
+
+    try {
+      const vector = await deps.embedder.embedText(text, 'RETRIEVAL_DOCUMENT', item.title);
+      if (vector) {
+        await scoped.updateItemEmbedding(item.id, contentHash, {
+          status: 'ready',
+          embedding: vector,
+          model: deps.embedder.model,
+        });
+      } else {
+        await scoped.updateItemEmbedding(item.id, contentHash, {
+          status: 'failed',
+          error: 'Embedding provider returned null or key not configured',
+        });
+      }
+    } catch (err) {
+      await scoped.updateItemEmbedding(item.id, contentHash, {
+        status: 'failed',
+        error: err instanceof Error ? err.message : 'Embedding generation failed',
+      });
+    }
+  };
+
+  const scheduleEmbedding = (userId: string, item: RecallItem) => {
+    if (item.private || item.deletedAt) return;
+    deps.waitUntil(embedSingleItem(userId, item));
+  };
+
+  const schedulePendingRetries = (userId: string) => {
     const task = (async () => {
-      try {
-        const vector = await deps.embedder.embedText(text);
-        if (vector) {
-          await deps.repo.updateEmbedding(userId, item.id, { status: 'ready', embedding: vector });
-        } else {
-          await deps.repo.updateEmbedding(userId, item.id, {
-            status: 'failed',
-            error: 'Embedding provider returned null or key not configured.',
-          });
-        }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Embedding generation failed';
-        await deps.repo.updateEmbedding(userId, item.id, { status: 'failed', error: msg });
+      const pending = await deps.data.scoped(userId).listPendingEmbeddingsForRetry(5);
+      for (const item of pending) {
+        await embedSingleItem(userId, item);
       }
     })();
-
     deps.waitUntil(task);
   };
 
-  // List vault items
+  const writeLimiter = createRateLimiter({
+    checkLimit,
+    maxRequests: 120,
+    windowUnit: 'minute',
+    keyPrefix: 'write',
+  });
+  const searchLimiter = createRateLimiter({
+    checkLimit,
+    maxRequests: 30,
+    windowUnit: 'minute',
+    keyPrefix: 'search',
+  });
+  const exportLimiter = createRateLimiter({
+    checkLimit,
+    maxRequests: 5,
+    windowUnit: 'hour',
+    keyPrefix: 'export',
+  });
+  const logLimiter = createRateLimiter({
+    checkLimit,
+    maxRequests: 20,
+    windowUnit: 'minute',
+    keyPrefix: 'log',
+  });
+
+  // Keyset-paginated vault items (S-04 / R-01)
   app.get('/items', async (c) => {
     const user = c.get('user');
     const typeParam = c.req.query('type');
     const type = typeParam === 'hint' || typeParam === 'note' ? typeParam : undefined;
     const tag = c.req.query('tag')?.trim() || undefined;
-    const staleOnly = c.req.query('stale') === 'true';
-    const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') ?? 50) || 50));
-    const offset = Math.max(0, Number(c.req.query('offset') ?? 0) || 0);
+    const overdueOnly = c.req.query('overdue') === 'true' || c.req.query('stale') === 'true';
+    const cursor = c.req.query('cursor')?.trim() || undefined;
+    const limit = Math.min(200, Math.max(1, Number(c.req.query('limit') ?? 50) || 50));
 
-    const rows = await deps.repo.listItems({
-      userId: user.id,
+    const res = await deps.data.scoped(user.id).listItems({
       type,
       tag,
-      staleOnly,
+      overdueOnly,
+      cursor,
       limit,
-      offset,
     });
-    return c.json({ items: rows });
+    return c.json(res);
   });
 
-  // Create item with offline clientId idempotency + async background Gemini embedding
-  app.post('/items', async (c) => {
+  // Create item with client UUIDv7 support + secret scanner + async L2-normalized embedding
+  app.post('/items', writeLimiter, async (c) => {
     const user = c.get('user');
     const parsed = await parseBody(c, createItemSchema);
     if (!parsed.ok) return parsed.response;
 
-    const { item, created } = await deps.repo.createItem(user.id, parsed.data);
+    const { item, created } = await deps.data.scoped(user.id).createItem(parsed.data);
     if (created) {
       scheduleEmbedding(user.id, item);
     }
@@ -229,39 +420,45 @@ export function createApp(deps: ApiDeps) {
     return c.json({ item, created }, created ? 201 : 200);
   });
 
-  // Get single item
   app.get('/items/:id', async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
-    if (!isValidUuid(id)) {
-      return c.json({ error: 'Invalid item id.', code: 'INVALID_ID' }, 400);
+    if (!isUuid(id)) {
+      return apiError(c, 400, 'INVALID_ID', 'Invalid item id.');
     }
 
-    const item = await deps.repo.getItemById(user.id, id);
+    const item = await deps.data.scoped(user.id).getById(id);
     if (!item) {
-      return c.json({ error: 'Item not found.', code: 'NOT_FOUND' }, 404);
+      return apiError(c, 404, 'NOT_FOUND', 'Item not found.');
     }
     return c.json({ item });
   });
 
-  // Update item with optional optimistic version check + re-index embedding on content edits
-  app.patch('/items/:id', async (c) => {
+  // Update item with mandatory expectedVersion returning authoritative server item on 409 (S-03)
+  app.patch('/items/:id', writeLimiter, async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
-    if (!isValidUuid(id)) {
-      return c.json({ error: 'Invalid item id.', code: 'INVALID_ID' }, 400);
+    if (!isUuid(id)) {
+      return apiError(c, 400, 'INVALID_ID', 'Invalid item id.');
     }
 
     const parsed = await parseBody(c, updateItemSchema);
     if (!parsed.ok) return parsed.response;
 
-    const updated = await deps.repo.updateItem(user.id, id, parsed.data);
+    const updated = await deps.data.scoped(user.id).updateItem(id, parsed.data);
     if (updated.status === 'not_found') {
-      return c.json({ error: 'Item not found.', code: 'NOT_FOUND' }, 404);
+      return apiError(c, 404, 'NOT_FOUND', 'Item not found.');
     }
     if (updated.status === 'conflict') {
       return c.json(
-        { error: 'Item has newer server modifications.', code: 'VERSION_CONFLICT' },
+        {
+          error: {
+            code: 'VERSION_CONFLICT',
+            message: 'Item has newer server modifications.',
+            requestId: c.get('requestId'),
+          },
+          server: updated.server,
+        },
         409,
       );
     }
@@ -270,7 +467,8 @@ export function createApp(deps: ApiDeps) {
       parsed.data.title !== undefined ||
       parsed.data.content !== undefined ||
       parsed.data.codeSnippet !== undefined ||
-      parsed.data.tags !== undefined
+      parsed.data.tags !== undefined ||
+      parsed.data.private === false
     ) {
       scheduleEmbedding(user.id, updated.item);
     }
@@ -278,143 +476,205 @@ export function createApp(deps: ApiDeps) {
     return c.json({ item: updated.item });
   });
 
-  // Soft-delete item
-  app.delete('/items/:id', async (c) => {
+  // Tombstone soft delete (wipes text/vector, keeps compact tombstone forever)
+  app.delete('/items/:id', writeLimiter, async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
-    if (!isValidUuid(id)) {
-      return c.json({ error: 'Invalid item id.', code: 'INVALID_ID' }, 400);
+    if (!isUuid(id)) {
+      return apiError(c, 400, 'INVALID_ID', 'Invalid item id.');
     }
 
-    const deleted = await deps.repo.softDeleteItem(user.id, id);
-    if (!deleted) {
-      return c.json({ error: 'Item not found.', code: 'NOT_FOUND' }, 404);
+    const versionParam = c.req.query('expectedVersion');
+    const expectedVersion = versionParam ? Number(versionParam) : undefined;
+    if (versionParam !== undefined && (!Number.isInteger(expectedVersion) || (expectedVersion ?? 0) < 1)) {
+      return apiError(c, 400, 'VALIDATION_ERROR', 'expectedVersion must be a positive integer.');
     }
-    return c.json({ deleted: true, id });
+
+    const res = await deps.data.scoped(user.id).softDeleteItem(id, expectedVersion);
+    if (res.status === 'not_found') {
+      return apiError(c, 404, 'NOT_FOUND', 'Item not found.');
+    }
+    if (res.status === 'conflict') {
+      return c.json(
+        {
+          error: {
+            code: 'VERSION_CONFLICT',
+            message: 'Item has newer server modifications.',
+            requestId: c.get('requestId'),
+          },
+          server: res.server,
+        },
+        409,
+      );
+    }
+    return c.json({ deleted: true, id, version: res.item.version });
   });
 
-  // Top-5 semantically related notes & hints
-  app.get('/items/:id/related', async (c) => {
+  // Sync v2 Batch Push (§6.3 / §10.4)
+  app.post('/sync/push', writeLimiter, async (c) => {
     const user = c.get('user');
-    const id = c.req.param('id');
-    if (!isValidUuid(id)) {
-      return c.json({ error: 'Invalid item id.', code: 'INVALID_ID' }, 400);
+    const parsed = await parseBody(c, syncPushSchema);
+    if (!parsed.ok) return parsed.response;
+
+    const { results, touchedItems } = await deps.data.scoped(user.id).pushMutations(parsed.data.mutations);
+    for (const item of touchedItems) {
+      scheduleEmbedding(user.id, item);
+    }
+    return c.json({ results });
+  });
+
+  // Sync v2 Incremental Pull with tombstones, 5s overlap & opportunistic embedding retry (S-01 / E-02)
+  app.get('/sync/pull', async (c) => {
+    const user = c.get('user');
+    const parsed = syncPullQuerySchema.safeParse({
+      cursor: c.req.query('cursor') || undefined,
+      overlap: c.req.query('overlap'),
+      limit: c.req.query('limit'),
+    });
+    if (!parsed.success) {
+      return apiError(c, 400, 'VALIDATION_ERROR', 'Invalid sync pull query parameters.');
     }
 
-    const related = await deps.repo.getRelated({ userId: user.id, itemId: id, limit: 5 });
+    const res = await deps.data.scoped(user.id).pullChanges({
+      cursor: parsed.data.cursor,
+      overlapSeconds: parsed.data.overlap,
+      limit: parsed.data.limit,
+    });
+
+    schedulePendingRetries(user.id);
+    return c.json(res);
+  });
+
+  app.get('/items/:id/related', searchLimiter, async (c) => {
+    const user = c.get('user');
+    const id = c.req.param('id');
+    if (!isUuid(id)) {
+      return apiError(c, 400, 'INVALID_ID', 'Invalid item id.');
+    }
+    const related = await deps.data.scoped(user.id).getRelatedItems(id, 5);
     return c.json({ items: related });
   });
 
-  // Hybrid search (FTS + trigram + pgvector cosine with RRF) + graceful FTS fallback
-  app.get(
-    '/search',
-    createRateLimiter({ maxRequests: 60, windowMs: 60_000, keyPrefix: 'search' }),
-    async (c) => {
-      const user = c.get('user');
-      const parsed = searchQuerySchema.safeParse({
-        q: c.req.query('q') ?? '',
-        tag: c.req.query('tag') || undefined,
-        limit: c.req.query('limit'),
-        offset: c.req.query('offset'),
-      });
-      if (!parsed.success) {
-        return c.json({ error: 'Invalid search parameters.', code: 'VALIDATION_ERROR' }, 400);
+  app.get('/search', searchLimiter, async (c) => {
+    const user = c.get('user');
+    const parsed = searchQuerySchema.safeParse({
+      q: c.req.query('q') ?? '',
+      tag: c.req.query('tag') || undefined,
+      limit: c.req.query('limit'),
+    });
+    if (!parsed.success) {
+      return apiError(c, 400, 'VALIDATION_ERROR', 'Invalid search parameters.');
+    }
+
+    let queryEmbedding: number[] | null = null;
+    let semanticDegraded = false;
+    if (parsed.data.q.length > 0) {
+      try {
+        queryEmbedding = await deps.embedder.embedText(parsed.data.q, 'RETRIEVAL_QUERY');
+        if (!queryEmbedding) semanticDegraded = true;
+      } catch {
+        semanticDegraded = true;
       }
+    }
 
-      let queryEmbedding: number[] | null = null;
-      let semanticDegraded = false;
-      if (parsed.data.q.length > 0) {
-        try {
-          queryEmbedding = await deps.embedder.embedText(parsed.data.q);
-          if (!queryEmbedding) semanticDegraded = true;
-        } catch {
-          semanticDegraded = true;
-        }
-      }
+    const results = await deps.data.scoped(user.id).hybridSearchItems({
+      query: parsed.data.q,
+      queryEmbedding,
+      tag: parsed.data.tag,
+      limit: parsed.data.limit,
+    });
 
-      const results = await deps.repo.hybridSearch({
-        userId: user.id,
-        query: parsed.data.q,
-        queryEmbedding,
-        tag: parsed.data.tag,
-        limit: parsed.data.limit,
-        offset: parsed.data.offset,
-      });
+    return c.json({
+      items: results,
+      mode: queryEmbedding ? 'hybrid' : 'keyword_fallback',
+      semanticDegraded,
+    });
+  });
 
-      return c.json({
-        items: results,
-        mode: queryEmbedding ? 'hybrid' : 'keyword_fallback',
-        semanticDegraded,
-      });
-    },
-  );
-
-  // Daily Review queue
   app.get('/review/due', async (c) => {
     const user = c.get('user');
-    const items = await deps.repo.listDueReviews(user.id, 25);
+    const items = await deps.data.scoped(user.id).listDueReviewItems(25);
     return c.json({ items });
   });
 
-  // Atomic idempotent SM-2 review submission
-  app.post('/review/:id', async (c) => {
+  app.post('/review/:id', writeLimiter, async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
-    if (!isValidUuid(id)) {
-      return c.json({ error: 'Invalid item id.', code: 'INVALID_ID' }, 400);
+    if (!isUuid(id)) {
+      return apiError(c, 400, 'INVALID_ID', 'Invalid item id.');
     }
 
     const parsed = await parseBody(c, submitReviewSchema);
     if (!parsed.ok) return parsed.response;
 
-    const updated = await deps.repo.submitReview({
-      userId: user.id,
+    const updated = await deps.data.scoped(user.id).submitReview({
       itemId: id,
       quality: parsed.data.quality,
       idempotencyKey: parsed.data.idempotencyKey,
+      reviewedAt: parsed.data.reviewedAt,
     });
 
     if (!updated) {
-      return c.json({ error: 'Item not found for review.', code: 'NOT_FOUND' }, 404);
+      return apiError(c, 404, 'NOT_FOUND', 'Item not found for review.');
     }
-
     return c.json({ item: updated });
   });
 
-  // 365-day learning tracker & stale topics
   app.get('/tracker/stats', async (c) => {
     const user = c.get('user');
     const tz = c.req.query('tz');
-    const stats = await deps.repo.getTrackerStats({ userId: user.id, timezone: tz });
+    const stats = await deps.data.scoped(user.id).getTrackerStats(tz);
     return c.json({ stats });
   });
 
-  // Vault export (JSON snapshot or Markdown knowledge bundle)
-  app.get('/export', async (c) => {
+  app.get('/export', exportLimiter, async (c) => {
     const user = c.get('user');
     const parsed = exportQuerySchema.safeParse({ format: c.req.query('format') });
     if (!parsed.success) {
-      return c.json({ error: 'Invalid export format.', code: 'VALIDATION_ERROR' }, 400);
+      return apiError(c, 400, 'VALIDATION_ERROR', 'Invalid export format.');
     }
 
-    const rows = await deps.repo.listItems({ userId: user.id, limit: 1000, offset: 0 });
+    const { items } = await deps.data.scoped(user.id).listItems({ limit: 200 });
     const stamp = new Date().toISOString().slice(0, 10);
 
     if (parsed.data.format === 'markdown') {
-      const md = formatMarkdownExport(rows);
+      const md = formatMarkdownExport(items);
       c.header('Content-Type', 'text/markdown; charset=utf-8');
       c.header('Content-Disposition', `attachment; filename="recallstack-${stamp}.md"`);
       return c.body(md);
     }
 
     const payload = JSON.stringify(
-      { exportedAt: new Date().toISOString(), count: rows.length, items: rows },
+      { exportedAt: new Date().toISOString(), count: items.length, items },
       null,
       2,
     );
     c.header('Content-Type', 'application/json; charset=utf-8');
     c.header('Content-Disposition', `attachment; filename="recallstack-${stamp}.json"`);
     return c.body(payload);
+  });
+
+  // Account hard deletion endpoint (SEC-03)
+  app.delete('/account', writeLimiter, async (c) => {
+    const user = c.get('user');
+    await deps.data.scoped(user.id).hardDeleteAccount();
+    return c.json({ deleted: true });
+  });
+
+  // Bounded client-error collector stored in Postgres and pruned > 7 days (O-02 / §6.8)
+  app.post('/log', logLimiter, async (c) => {
+    const user = c.get('user');
+    const parsed = await parseBody(c, clientErrorLogSchema);
+    if (!parsed.ok) return parsed.response;
+
+    await deps.data.logClientError({
+      userId: user.id,
+      route: parsed.data.route,
+      message: parsed.data.message,
+      stack: parsed.data.stack,
+      clientVersion: parsed.data.clientVersion,
+    });
+    return c.json({ logged: true }, 202);
   });
 
   return app;

@@ -12,7 +12,7 @@ const config: CapacitorConfig = {
       insetsHandling: 'css',
     },
     PrivacyScreen: {
-      enabled: true,
+      enabled: false,
       android: {
         dimBackground: true,
       },

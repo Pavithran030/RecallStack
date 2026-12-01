@@ -12,22 +12,36 @@ export interface Sm2Result extends Sm2State {
   lastReviewedAt: string;
 }
 
+export interface Sm2Options {
+  fuzz?: boolean;
+  fuzzFactor?: number;
+}
+
 const MS_PER_DAY = 86_400_000;
 const MIN_EASINESS = 1.3;
-const STALE_THRESHOLD_DAYS = 30;
+const MAX_INTERVAL_DAYS = 365;
+const OVERDUE_THRESHOLD_DAYS = 14;
 
 function roundTwoDecimals(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+function applyIntervalFuzz(interval: number, fuzzFactor?: number): number {
+  if (interval < 4) return interval;
+  const raw = fuzzFactor !== undefined ? fuzzFactor : (Math.random() * 2 - 1) * 0.05;
+  const fuzzed = Math.round(interval * (1 + raw));
+  return Math.min(MAX_INTERVAL_DAYS, Math.max(1, fuzzed));
+}
+
 /**
- * Compute updated SM-2 spaced repetition state from the current card metrics and recall quality.
+ * Compute updated SM-2 spaced repetition state from current card metrics and recall quality.
  * Quality scale maps to RecallStack UI buttons: 1 = Forgot, 3 = Hard, 5 = Fresh.
  */
 export function calculateNextReview(
   state: Sm2State,
   quality: ReviewQuality,
   now: Date = new Date(),
+  options: Sm2Options = {},
 ): Sm2Result {
   const prevEf = Number.isFinite(state.easinessFactor) ? state.easinessFactor : 2.5;
   const qualityDelta = 0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02);
@@ -40,7 +54,7 @@ export function calculateNextReview(
   if (quality === 1) {
     repetitions = 0;
     interval = 1;
-    masteryLevel = 'new';
+    masteryLevel = state.masteryLevel === 'new' ? 'new' : 'relearning';
   } else {
     repetitions = state.repetitions + 1;
 
@@ -51,6 +65,11 @@ export function calculateNextReview(
     } else {
       const multiplier = quality === 3 ? Math.max(MIN_EASINESS, nextEf - 0.15) : nextEf;
       interval = Math.max(1, Math.round(state.interval * multiplier));
+    }
+
+    interval = Math.min(MAX_INTERVAL_DAYS, interval);
+    if (options.fuzz !== false) {
+      interval = applyIntervalFuzz(interval, options.fuzzFactor);
     }
 
     const canGraduateToConfident =
@@ -82,13 +101,28 @@ export function daysBetween(isoTimestamp: string, now: Date = new Date()): numbe
 }
 
 /**
- * Returns true if an active item has not been touched or reviewed within the last 30 days.
+ * Compute whole days an item is overdue past its scheduled nextReviewAt.
  */
-export function isItemStale(
-  item: Pick<RecallItem, 'createdAt' | 'lastReviewedAt' | 'deletedAt'>,
+export function daysOverdue(nextReviewAt: string, now: Date = new Date()): number {
+  return daysBetween(nextReviewAt, now);
+}
+
+/**
+ * Returns true if an active item's scheduled review date was missed by >= 14 days (R-01).
+ * A confident item scheduled 60 days out is NOT flagged as overdue prematurely.
+ */
+export function isItemOverdue(
+  item: Pick<RecallItem, 'nextReviewAt' | 'repetitions' | 'deletedAt'>,
   now: Date = new Date(),
 ): boolean {
   if (item.deletedAt) return false;
-  const anchor = item.lastReviewedAt ?? item.createdAt;
-  return daysBetween(anchor, now) >= STALE_THRESHOLD_DAYS;
+  return daysOverdue(item.nextReviewAt, now) >= OVERDUE_THRESHOLD_DAYS;
+}
+
+/** @deprecated Kept temporarily for internal callers; delegates to isItemOverdue. */
+export function isItemStale(
+  item: Pick<RecallItem, 'nextReviewAt' | 'repetitions' | 'deletedAt'>,
+  now: Date = new Date(),
+): boolean {
+  return isItemOverdue(item, now);
 }

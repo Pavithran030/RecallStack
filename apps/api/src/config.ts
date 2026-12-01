@@ -4,6 +4,10 @@ export interface ApiEnv {
   betterAuthUrl: string;
   geminiApiKey?: string;
   trustedOrigins: string[];
+  allowPublicSignup: boolean;
+  inviteCode?: string;
+  minSyncProtocol: number;
+  dailyEmbeddingLimit: number;
 }
 
 const DEFAULT_ORIGINS = [
@@ -42,5 +46,9 @@ export function loadApiEnv(): ApiEnv {
       (vercelUrl ? vercelUrl : 'http://localhost:8787'),
     geminiApiKey: process.env.GEMINI_API_KEY?.trim() || undefined,
     trustedOrigins,
+    allowPublicSignup: process.env.ALLOW_PUBLIC_SIGNUP === 'true',
+    inviteCode: process.env.INVITE_CODE?.trim() || undefined,
+    minSyncProtocol: Math.max(1, Number(process.env.MIN_SYNC_PROTOCOL ?? 1) || 1),
+    dailyEmbeddingLimit: Math.max(1, Number(process.env.DAILY_EMBEDDING_LIMIT ?? 500) || 500),
   };
 }
