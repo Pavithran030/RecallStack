@@ -5,7 +5,8 @@
   "outputDirectory": "apps/app/dist",
   "functions": {
     "api/index.mjs": {
-      "maxDuration": 30
+      "maxDuration": 30,
+      "includeFiles": "apps/api/dist/index.mjs"
     }
   },
   "rewrites": [

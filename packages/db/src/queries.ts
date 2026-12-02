@@ -488,83 +488,86 @@ export function createScopedRepository(db: RecallDb, userId: string) {
     const reviewedAtIso = reviewedAtDate.toISOString();
 
     if (params.scheduler === 'fsrs') {
-      return await db.transaction(async (tx) => {
-        const [existingLog] = await tx
-          .select({ itemId: reviewLogs.itemId })
-          .from(reviewLogs)
-          .where(
-            and(
-              eq(reviewLogs.userId, userId),
-              eq(reviewLogs.idempotencyKey, params.idempotencyKey),
-            ),
-          )
-          .limit(1);
+      const [existingLog] = await db
+        .select({ itemId: reviewLogs.itemId })
+        .from(reviewLogs)
+        .where(
+          and(
+            eq(reviewLogs.userId, userId),
+            eq(reviewLogs.idempotencyKey, params.idempotencyKey),
+          ),
+        )
+        .limit(1);
 
-        if (existingLog) {
-          const [replayRow] = await tx
-            .select(itemPublicColumns)
-            .from(items)
-            .where(
-              and(
-                eq(items.id, existingLog.itemId),
-                eq(items.userId, userId),
-                isNull(items.deletedAt),
-              ),
-            )
-            .limit(1);
-          return replayRow ? toRecallItem(replayRow) : null;
-        }
-
-        const [existingRow] = await tx
+      if (existingLog) {
+        const [replayRow] = await db
           .select(itemPublicColumns)
           .from(items)
           .where(
             and(
-              eq(items.id, params.itemId),
+              eq(items.id, existingLog.itemId),
               eq(items.userId, userId),
               isNull(items.deletedAt),
             ),
           )
           .limit(1);
+        return replayRow ? toRecallItem(replayRow) : null;
+      }
 
-        if (!existingRow) return null;
+      const [existingRow] = await db
+        .select(itemPublicColumns)
+        .from(items)
+        .where(
+          and(
+            eq(items.id, params.itemId),
+            eq(items.userId, userId),
+            isNull(items.deletedAt),
+          ),
+        )
+        .limit(1);
 
-        const current = toRecallItem(existingRow);
-        const scheduled = scheduleReview(current, params.quality, 'fsrs', reviewedAtDate, {
-          fuzz: false,
-        });
+      if (!existingRow) return null;
 
-        await tx
-          .insert(reviewLogs)
-          .values({
-            itemId: current.id,
-            userId,
-            idempotencyKey: params.idempotencyKey,
-            quality: params.quality,
-            previousMastery: current.masteryLevel,
-            newMastery: scheduled.masteryLevel,
-            previousInterval: current.interval,
-            newInterval: scheduled.interval,
-            reviewedAt: reviewedAtDate,
-          })
-          .onConflictDoNothing();
-
-        const [updated] = await tx
-          .update(items)
-          .set({
-            easinessFactor: scheduled.easinessFactor,
-            interval: scheduled.interval,
-            repetitions: scheduled.repetitions,
-            masteryLevel: scheduled.masteryLevel,
-            lastReviewedAt: reviewedAtDate,
-            nextReviewAt: new Date(scheduled.nextReviewAt),
-            version: sql`${items.version} + 1`,
-          })
-          .where(and(eq(items.id, current.id), eq(items.userId, userId)))
-          .returning(itemPublicColumns);
-
-        return updated ? toRecallItem(updated) : null;
+      const current = toRecallItem(existingRow);
+      const scheduled = scheduleReview(current, params.quality, 'fsrs', reviewedAtDate, {
+        fuzz: false,
       });
+
+      const insertedLogs = await db
+        .insert(reviewLogs)
+        .values({
+          itemId: current.id,
+          userId,
+          idempotencyKey: params.idempotencyKey,
+          quality: params.quality,
+          previousMastery: current.masteryLevel,
+          newMastery: scheduled.masteryLevel,
+          previousInterval: current.interval,
+          newInterval: scheduled.interval,
+          reviewedAt: reviewedAtDate,
+        })
+        .onConflictDoNothing()
+        .returning({ id: reviewLogs.id });
+
+      if (insertedLogs.length === 0) {
+        return await getById(current.id);
+      }
+
+      const [updated] = await db
+        .update(items)
+        .set({
+          easinessFactor: scheduled.easinessFactor,
+          interval: scheduled.interval,
+          repetitions: scheduled.repetitions,
+          masteryLevel: scheduled.masteryLevel,
+          lastReviewedAt: reviewedAtDate,
+          nextReviewAt: new Date(scheduled.nextReviewAt),
+          version: sql`${items.version} + 1`,
+        })
+        .where(and(eq(items.id, current.id), eq(items.userId, userId)))
+        .returning(itemPublicColumns);
+
+      return updated ? toRecallItem(updated) : null;
     }
 
     const result = await db.execute(sql`

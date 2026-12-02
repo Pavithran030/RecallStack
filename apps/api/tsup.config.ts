@@ -1,4 +1,7 @@
+import { builtinModules } from 'node:module';
 import { defineConfig } from 'tsup';
+
+const nodeBuiltins = [...builtinModules, ...builtinModules.map((m) => `node:${m}`)];
 
 export default defineConfig({
   entry: {
@@ -11,6 +14,10 @@ export default defineConfig({
   splitting: false,
   sourcemap: true,
   clean: true,
-  noExternal: ['@recallstack/db', '@recallstack/shared'],
+  noExternal: [/.*/],
+  external: nodeBuiltins,
+  banner: {
+    js: "import { createRequire as __tsupCreateRequire } from 'node:module'; const require = __tsupCreateRequire(import.meta.url);",
+  },
   outExtension: () => ({ js: '.mjs' }),
 });

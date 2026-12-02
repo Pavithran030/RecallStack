@@ -35,8 +35,8 @@ jobs:
       - name: Build API bundle & Web app
         run: pnpm build
 
-      - name: Verify Vercel API bundle imports cleanly
-        run: node -e "import('./api/index.mjs').then(m => { if (!m.default) process.exit(1); })"
+      - name: Verify Vercel API bundle exports Web fetch handler cleanly
+        run: node -e "import('./api/index.mjs').then(async m => { if (typeof m.default?.fetch !== 'function') process.exit(1); const res = await m.default.fetch(new Request('http://localhost/api/health?deep=1')); if (res.status !== 503) process.exit(1); })"
 
       - name: Capacitor security scan
         working-directory: apps/app

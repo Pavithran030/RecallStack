@@ -21,19 +21,24 @@ const DEFAULT_ORIGINS = [
   'http://localhost',
 ];
 
+function normalizeOriginUrl(raw?: string): string | undefined {
+  const trimmed = raw?.trim().replace(/\/+$/, '');
+  if (!trimmed) return undefined;
+  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+}
+
 /**
  * Parse runtime API environment configuration from process.env with safe online defaults.
  */
 export function loadApiEnv(): ApiEnv {
   const extraOrigins = (process.env.TRUSTED_ORIGINS ?? '')
     .split(',')
-    .map((o) => o.trim())
+    .map((o) => o.trim().replace(/\/+$/, ''))
     .filter(Boolean);
 
-  const vercelUrl = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL.trim()}` : undefined;
-  const vercelProdUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL
-    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.trim()}`
-    : undefined;
+  const vercelUrl = normalizeOriginUrl(process.env.VERCEL_URL);
+  const vercelProdUrl = normalizeOriginUrl(process.env.VERCEL_PROJECT_PRODUCTION_URL);
+  const configuredAuthUrl = normalizeOriginUrl(process.env.BETTER_AUTH_URL);
 
   const trustedOrigins = Array.from(
     new Set([
@@ -41,7 +46,7 @@ export function loadApiEnv(): ApiEnv {
       ...extraOrigins,
       ...(vercelUrl ? [vercelUrl] : []),
       ...(vercelProdUrl ? [vercelProdUrl] : []),
-      ...(process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL.trim()] : []),
+      ...(configuredAuthUrl ? [configuredAuthUrl] : []),
     ]),
   );
 
@@ -56,10 +61,10 @@ export function loadApiEnv(): ApiEnv {
     .filter(Boolean);
 
   return {
-    databaseUrl: process.env.DATABASE_URL ?? '',
-    betterAuthSecret: process.env.BETTER_AUTH_SECRET ?? '',
+    databaseUrl: process.env.DATABASE_URL?.trim() ?? '',
+    betterAuthSecret: process.env.BETTER_AUTH_SECRET?.trim() ?? '',
     betterAuthUrl:
-      process.env.BETTER_AUTH_URL?.trim() ||
+      configuredAuthUrl ||
       vercelProdUrl ||
       vercelUrl ||
       'http://localhost:8787',
