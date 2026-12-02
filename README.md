@@ -1,7 +1,7 @@
 # RecallStack
 
 > **Capture fast. Retain permanently.**  
-> An offline-first, cross-platform (**Web PWA + Android in one codebase**) technical memory vault, spaced-repetition reviewer (**SM-2 & FSRS-6**), hybrid semantic + keyword search engine, and learning tracker.
+> An offline-first, cross-platform (**Web PWA + Android in one codebase**) notes, interactive checklist, notebook, and spaced-repetition studio (**SM-2 & FSRS-6**) built for everyday ideas, study, reading, work, and optional technical reference.
 
 ---
 
@@ -19,11 +19,11 @@
 
 ## Core Capabilities
 
-- **Quick Capture (`Ctrl+K` / Mobile `+` Button)**: Capture commands, hints, and Markdown notes (`topic: summary -> command #tag` or fenced ```lang blocks) with 80ms debounced tag/language extraction and optional **Private** isolation.
+- **Quick Capture & Templates (`Ctrl+K` / Mobile `+` Button)**: Capture notes, interactive `- [ ]` checklists, book highlights, study cards, meeting notes, and optional reference blocks with live Markdown formatting, collection organization, pins, and optional **Private** isolation.
 - **Offline-First Storage & Sync v2**: Persists immediately to IndexedDB on Web and encrypted SQLCipher (`@capgo/capacitor-fast-sql` + Keystore key) on Android, syncing incrementally via push batches, cursor pull with deleted tombstones, and 3-way conflict resolution.
-- **Hybrid Search (FTS + Trigram + Vector RRF)**: Combines weighted PostgreSQL `'english'` + `'simple'` Full-Text Search, `pg_trgm` code similarity, and `768`-dimension Gemini `halfvec` embeddings via Reciprocal Rank Fusion (`semanticDegraded` automatic fallback when AI is offline or omitted).
-- **Spaced Repetition (`SM-2` & `FSRS-6`)**: Focused distraction-free review deck (`Space` reveal; `1` Forgot, `2` Hard, `3` Fresh) showing predicted intervals for both SM-2 and FSRS-6 schedulers.
-- **Learning Progress Tracker**: Streak counters, accessible 12-week SVG activity heatmap, mastery distribution bar (`new`, `practicing`, `relearning`, `confident`), and overdue queue (`> 14 days`).
+- **Hybrid Search (FTS + Trigram + Vector RRF)**: Combines weighted PostgreSQL `'english'` + `'simple'` Full-Text Search, `pg_trgm` similarity, and `768`-dimension Gemini `halfvec` embeddings via Reciprocal Rank Fusion (`semanticDegraded` automatic fallback when AI is offline or omitted).
+- **Spaced Repetition (`SM-2` & `FSRS-6`)**: Focused distraction-free review deck (`Space` show answer; `1` Again, `2` Hard, `3` Good) showing predicted intervals for both SM-2 and FSRS-6 schedulers.
+- **Progress & Notebooks**: Pin notes, filter by notebook Collection or Checklists, track daily streaks, view a 12-week SVG activity heatmap, mastery distribution (`new`, `practicing`, `relearning`, `confident`), and overdue queue (`> 14 days`).
 - **Hardened Security**: Invite-only sign-up guard, Postgres-backed rate limits, Origin CSRF protection on cookie mutations, regex secret scanning before Gemini calls, account hard deletion (`DELETE /api/account`), Android `FLAG_SECURE` runtime toggle, and loopback-only Android `network_security_config.xml`.
 
 ---
@@ -58,7 +58,7 @@ RecallStack/
 | Category | Technology |
 | :--- | :--- |
 | **Package Manager** | `pnpm` `12.23.0` workspace (`node >= 22`) |
-| **Frontend UI** | React 19, TypeScript 5.9, Vite 8, Material UI v9 (`@mui/material@9.6`, CSS Theme Variables), self-hosted Inter & JetBrains Mono, `vite-plugin-pwa`, `react-markdown` + `remark-gfm` |
+| **Frontend UI** | React 19, TypeScript 5.9, Vite 8, Material UI v9 (`@mui/material@9.6`, CSS Theme Variables), self-hosted Literata, Hanken Grotesk & JetBrains Mono, `vite-plugin-pwa`, `react-markdown` + `remark-gfm` |
 | **Mobile Wrapper & Plugins** | Capacitor 8 (`@capacitor/android`, `@capacitor/app`, `@capacitor/network`, `@capacitor/filesystem`, `@capacitor/share`, `@capgo/capacitor-fast-sql`, `@capgo/capacitor-native-biometric`, `@capgo/capacitor-privacy-screen`) |
 | **Local Storage** | IndexedDB (Web), encrypted SQLCipher via `@capgo/capacitor-fast-sql` (Android Keystore key) |
 | **Backend API** | Hono `4.13`, Vercel Functions (`@vercel/functions`), bundled with `tsup` |
@@ -89,7 +89,7 @@ pnpm install
 pnpm dev:app
 ```
 
-Open `http://localhost:5173`. Starter technical notes seed locally in IndexedDB.
+Open `http://localhost:5173`. Starter universal notes (Reading highlights, Kitchen sourdough checklist, Language study cards, Work planning, and Reference formulas) seed locally in IndexedDB.
 
 ### 3. Full Stack (Frontend + Hono API + Neon Postgres)
 

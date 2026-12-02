@@ -2,13 +2,6 @@
   "detector": {
     "ignoreRules": [],
     "ignoreFiles": [],
-    "ignoreValues": [
-      {
-        "rule": "overused-font",
-        "value": "inter",
-        "createdAt": "2026-12-01T05:05:30.556Z",
-        "reason": "Redesign plan docs/RecallStack_Redesign_and_Restructure_Plan.md §6.6/§10.1 specifies self-hosted Inter Variable"
-      }
-    ]
+    "ignoreValues": []
   }
 }

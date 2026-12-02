@@ -5,6 +5,7 @@ import {
   clientErrorLogSchema,
   createItemSchema,
   exportQuerySchema,
+  formatRecallItemsMarkdown,
   isUuid,
   searchQuerySchema,
   submitReviewSchema,
@@ -102,29 +103,7 @@ async function parseBody<T>(
  * Format user's vault items into a deterministic, portable Markdown knowledge archive.
  */
 export function formatMarkdownExport(items: readonly RecallItem[]): string {
-  const header = [
-    '# RecallStack Vault Export',
-    `Generated: ${new Date().toISOString()}`,
-    `Items: ${items.length}`,
-    '',
-  ].join('\n');
-
-  const sections = items.map((item) => {
-    const tagList = item.tags.length > 0 ? item.tags.map((t) => `#${t}`).join(' ') : '_untagged_';
-    const parts = [
-      `## ${item.title}`,
-      `- Type: ${item.type} | Mastery: ${item.masteryLevel} | Tags: ${tagList}`,
-      `- Updated: ${item.updatedAt}`,
-      '',
-      item.content,
-    ];
-    if (item.codeSnippet) {
-      parts.push('', `\`\`\`${item.language ?? ''}`, item.codeSnippet, '```');
-    }
-    return parts.join('\n');
-  });
-
-  return [header, ...sections].join('\n\n---\n\n');
+  return formatRecallItemsMarkdown(items);
 }
 
 /**
@@ -392,6 +371,8 @@ export function createApp(deps: ApiDeps) {
     const typeParam = c.req.query('type');
     const type = typeParam === 'hint' || typeParam === 'note' ? typeParam : undefined;
     const tag = c.req.query('tag')?.trim() || undefined;
+    const collection = c.req.query('collection')?.trim() || undefined;
+    const pinnedOnly = c.req.query('pinned') === 'true';
     const overdueOnly = c.req.query('overdue') === 'true' || c.req.query('stale') === 'true';
     const cursor = c.req.query('cursor')?.trim() || undefined;
     const limit = Math.min(200, Math.max(1, Number(c.req.query('limit') ?? 50) || 50));
@@ -399,6 +380,8 @@ export function createApp(deps: ApiDeps) {
     const res = await deps.data.scoped(user.id).listItems({
       type,
       tag,
+      collection,
+      pinnedOnly,
       overdueOnly,
       cursor,
       limit,
@@ -468,6 +451,7 @@ export function createApp(deps: ApiDeps) {
       parsed.data.content !== undefined ||
       parsed.data.codeSnippet !== undefined ||
       parsed.data.tags !== undefined ||
+      parsed.data.collection !== undefined ||
       parsed.data.private === false
     ) {
       scheduleEmbedding(user.id, updated.item);

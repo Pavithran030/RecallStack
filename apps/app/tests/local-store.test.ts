@@ -87,6 +87,9 @@ function makeItem(overrides: Partial<RecallItem> = {}): RecallItem {
     language: 'bash',
     tags: ['git'],
     private: false,
+    pinned: false,
+    collection: null,
+    template: null,
     masteryLevel: 'new',
     easinessFactor: 2.5,
     interval: 0,
@@ -126,7 +129,13 @@ describe.each(['indexeddb', 'sqlite'] as const)('LocalStore shared contract (%s)
     const idA = uuidv7();
     const idB = uuidv7();
 
-    const itemA = makeItem({ id: idA, title: 'Pending draft' });
+    const itemA = makeItem({
+      id: idA,
+      title: 'Pending draft',
+      pinned: true,
+      collection: 'Work',
+      template: 'meeting-note',
+    });
     const itemB = makeItem({ id: idB, title: 'Server clean item' });
     await store.upsertItems([itemA, itemB]);
 
@@ -170,6 +179,9 @@ describe.each(['indexeddb', 'sqlite'] as const)('LocalStore shared contract (%s)
 
     const fetchedA = await store.getItem(idA);
     expect(fetchedA?.title).toBe('Pending draft');
+    expect(fetchedA?.pinned).toBe(true);
+    expect(fetchedA?.collection).toBe('Work');
+    expect(fetchedA?.template).toBe('meeting-note');
     expect(await store.getItem(idB)).toBeNull();
     expect(await store.getMeta('lastSyncCursor')).toBe('cursor-v1');
 
@@ -190,7 +202,7 @@ describe.each(['indexeddb', 'sqlite'] as const)('LocalStore shared contract (%s)
       outbox: OutboxMutation[];
       conflicts: unknown[];
     };
-    expect(snapshot.schemaVersion).toBe(3);
+    expect(snapshot.schemaVersion).toBe(4);
     expect(snapshot.items).toHaveLength(1);
     expect(snapshot.outbox).toHaveLength(1);
     expect(snapshot.conflicts).toHaveLength(1);
@@ -202,7 +214,7 @@ describe.each(['indexeddb', 'sqlite'] as const)('LocalStore shared contract (%s)
   });
 });
 
-describe('Local schema migrations v1 -> v2 -> v3 & downgrade guard (X-03)', () => {
+describe('Local schema migrations v1 -> v2 -> v3 -> v4 & downgrade guard (X-03)', () => {
   it('migrates legacy v1 non-UUID IndexedDB rows to UUIDv7 + throws LocalDowngradeError on newer schema', async () => {
     dbSeq += 1;
     const name = `recallstack_mig_idb_${dbSeq}`;
@@ -263,9 +275,11 @@ describe('Local schema migrations v1 -> v2 -> v3 & downgrade guard (X-03)', () =
     expect(migratedItems).toHaveLength(1);
     expect(isUuid(migratedItems[0]!.id)).toBe(true);
     expect(migratedItems[0]!.private).toBe(false);
+    expect(migratedItems[0]!.pinned).toBe(false);
+    expect(migratedItems[0]!.collection).toBeNull();
     expect(migratedOutbox[0]!.entityId).toBe(migratedItems[0]!.id);
     expect(migratedOutbox[0]!.payload.id).toBe(migratedItems[0]!.id);
-    expect(await store.getMeta('schemaVersion')).toBe('3');
+    expect(await store.getMeta('schemaVersion')).toBe('4');
 
     // Simulate opening a newer schema version in meta -> triggers LocalDowngradeError
     await store.setMeta('schemaVersion', '99');
@@ -325,12 +339,67 @@ describe('Local schema migrations v1 -> v2 -> v3 & downgrade guard (X-03)', () =
     expect(items).toHaveLength(1);
     expect(isUuid(items[0]!.id)).toBe(true);
     expect(items[0]!.private).toBe(false);
+    expect(items[0]!.pinned).toBe(false);
+    expect(items[0]!.collection).toBeNull();
     expect(items[0]!.syncState).toBe('synced');
-    expect(await store.getMeta('schemaVersion')).toBe('3');
+    expect(await store.getMeta('schemaVersion')).toBe('4');
 
     await store.setMeta('schemaVersion', '42');
     const downgraded = new SqliteLocalStore(driver);
     await expect(downgraded.init()).rejects.toBeInstanceOf(LocalDowngradeError);
+    await store.close();
+  });
+
+  it('migrates v3 SQLite schema cleanly to v4 preserving all rows and defaulting pinned/collection/template', async () => {
+    const { driver, rawExec } = await createSqlJsDriver();
+    const id = uuidv7();
+    rawExec(`
+      CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE items (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        client_id TEXT,
+        type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        content TEXT NOT NULL,
+        code_snippet TEXT,
+        language TEXT,
+        tags_json TEXT NOT NULL,
+        private INTEGER NOT NULL DEFAULT 0,
+        mastery_level TEXT NOT NULL,
+        easiness_factor REAL NOT NULL,
+        interval INTEGER NOT NULL,
+        repetitions INTEGER NOT NULL,
+        next_review_at TEXT NOT NULL,
+        last_reviewed_at TEXT,
+        embedding_status TEXT NOT NULL,
+        embedding_error TEXT,
+        embedding_model TEXT,
+        version INTEGER NOT NULL DEFAULT 1,
+        deleted_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        sync_state TEXT NOT NULL DEFAULT 'synced'
+      );
+      INSERT INTO meta (key, value) VALUES ('schemaVersion', '3');
+      INSERT INTO items (id, user_id, type, title, content, tags_json, private, mastery_level, easiness_factor, interval, repetitions, next_review_at, embedding_status, version, created_at, updated_at, sync_state)
+      VALUES ('${id}', 'u1', 'note', 'Reading note', 'Margin thought', '["reading"]', 0, 'practicing', 2.5, 2, 1, '2026-11-10T00:00:00.000Z', 'ready', 2, '2026-11-01T00:00:00.000Z', '2026-11-05T00:00:00.000Z', 'synced');
+    `);
+
+    const store = new SqliteLocalStore(driver);
+    await store.init();
+    const fetched = await store.getItem(id);
+    expect(fetched?.title).toBe('Reading note');
+    expect(fetched?.pinned).toBe(false);
+    expect(fetched?.collection).toBeNull();
+    expect(fetched?.template).toBeNull();
+    expect(await store.getMeta('schemaVersion')).toBe('4');
+
+    await store.upsertItem({ ...fetched!, pinned: true, collection: 'Books', template: 'book-highlight' });
+    const updated = await store.getItem(id);
+    expect(updated?.pinned).toBe(true);
+    expect(updated?.collection).toBe('Books');
+    expect(updated?.template).toBe('book-highlight');
     await store.close();
   });
 });

@@ -23,6 +23,9 @@ export const SQL_BASE_TABLES = [
     language TEXT,
     tags_json TEXT NOT NULL,
     private INTEGER NOT NULL DEFAULT 0,
+    pinned INTEGER NOT NULL DEFAULT 0,
+    collection TEXT,
+    template TEXT,
     mastery_level TEXT NOT NULL,
     easiness_factor REAL NOT NULL,
     interval INTEGER NOT NULL,
@@ -65,6 +68,46 @@ async function getSqliteColumns(driver: SqlDriver, table: string): Promise<Set<s
   return new Set(rows.map((r) => String(r.name ?? '')));
 }
 
+export const SQLITE_UPSERT_ITEM_SQL = `INSERT OR REPLACE INTO items (
+  id, user_id, client_id, type, title, content, code_snippet, language,
+  tags_json, private, pinned, collection, template,
+  mastery_level, easiness_factor, interval, repetitions,
+  next_review_at, last_reviewed_at, embedding_status, embedding_error,
+  embedding_model, version, deleted_at, created_at, updated_at, sync_state
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`;
+
+export function recallItemToSqlParams(item: RecallItem): Array<string | number | null> {
+  return [
+    item.id,
+    item.userId,
+    item.clientId ?? null,
+    item.type,
+    item.title,
+    item.content,
+    item.codeSnippet ?? null,
+    item.language ?? null,
+    JSON.stringify(item.tags),
+    item.private ? 1 : 0,
+    item.pinned ? 1 : 0,
+    item.collection ?? null,
+    item.template ?? null,
+    item.masteryLevel,
+    item.easinessFactor,
+    item.interval,
+    item.repetitions,
+    item.nextReviewAt,
+    item.lastReviewedAt ?? null,
+    item.embeddingStatus,
+    item.embeddingError ?? null,
+    item.embeddingModel ?? null,
+    item.version,
+    item.deletedAt ?? null,
+    item.createdAt,
+    item.updatedAt,
+    item.syncState ?? 'synced',
+  ];
+}
+
 export function rowToRecallItem(row: Record<string, unknown>): RecallItem {
   let tags: string[] = [];
   try {
@@ -85,6 +128,9 @@ export function rowToRecallItem(row: Record<string, unknown>): RecallItem {
     language: row.language ? String(row.language) : null,
     tags,
     private: Boolean(Number(row.private ?? 0)),
+    pinned: Boolean(Number(row.pinned ?? 0)),
+    collection: row.collection ? String(row.collection) : null,
+    template: (row.template as RecallItem['template']) ?? null,
     masteryLevel: (row.mastery_level as RecallItem['masteryLevel']) ?? 'new',
     easinessFactor: Number(row.easiness_factor ?? 2.5),
     interval: Number(row.interval ?? 0),
@@ -140,7 +186,7 @@ export async function runSqliteMigrations(driver: SqlDriver): Promise<void> {
     await driver.run(ddl);
   }
 
-  if (currentVersion < 2) {
+  if (hasExistingItemsTable && currentVersion < CURRENT_LOCAL_SCHEMA_VERSION) {
     const cols = await getSqliteColumns(driver, 'items');
     if (!cols.has('private')) {
       await driver.run(`ALTER TABLE items ADD COLUMN private INTEGER NOT NULL DEFAULT 0;`);
@@ -151,7 +197,18 @@ export async function runSqliteMigrations(driver: SqlDriver): Promise<void> {
     if (!cols.has('embedding_model')) {
       await driver.run(`ALTER TABLE items ADD COLUMN embedding_model TEXT;`);
     }
+    if (!cols.has('pinned')) {
+      await driver.run(`ALTER TABLE items ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;`);
+    }
+    if (!cols.has('collection')) {
+      await driver.run(`ALTER TABLE items ADD COLUMN collection TEXT;`);
+    }
+    if (!cols.has('template')) {
+      await driver.run(`ALTER TABLE items ADD COLUMN template TEXT;`);
+    }
+  }
 
+  if (currentVersion < 2) {
     const existingItems = (await driver.query(`SELECT * FROM items;`)).map(rowToRecallItem);
     const existingOutbox = (await driver.query(`SELECT * FROM outbox;`)).map(rowToOutboxMutation);
     const { items: migratedItems, outbox: migratedOutbox, idMap } = convertLegacyIdsToUuidv7(
@@ -165,40 +222,7 @@ export async function runSqliteMigrations(driver: SqlDriver): Promise<void> {
           await tx.run(`DELETE FROM items WHERE id = ?;`, [oldId]);
         }
         for (const item of migratedItems) {
-          await tx.run(
-            `INSERT OR REPLACE INTO items (
-              id, user_id, client_id, type, title, content, code_snippet, language,
-              tags_json, private, mastery_level, easiness_factor, interval, repetitions,
-              next_review_at, last_reviewed_at, embedding_status, embedding_error,
-              embedding_model, version, deleted_at, created_at, updated_at, sync_state
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-            [
-              item.id,
-              item.userId,
-              item.clientId ?? null,
-              item.type,
-              item.title,
-              item.content,
-              item.codeSnippet ?? null,
-              item.language ?? null,
-              JSON.stringify(item.tags),
-              item.private ? 1 : 0,
-              item.masteryLevel,
-              item.easinessFactor,
-              item.interval,
-              item.repetitions,
-              item.nextReviewAt,
-              item.lastReviewedAt ?? null,
-              item.embeddingStatus,
-              item.embeddingError ?? null,
-              item.embeddingModel ?? null,
-              item.version,
-              item.deletedAt ?? null,
-              item.createdAt,
-              item.updatedAt,
-              item.syncState ?? 'synced',
-            ],
-          );
+          await tx.run(SQLITE_UPSERT_ITEM_SQL, recallItemToSqlParams(item));
         }
         await tx.run(`DELETE FROM outbox;`);
         for (const mut of migratedOutbox) {

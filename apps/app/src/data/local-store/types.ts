@@ -7,7 +7,7 @@ import {
   type SyncPullChange,
 } from '@recallstack/shared';
 
-export const CURRENT_LOCAL_SCHEMA_VERSION = 3;
+export const CURRENT_LOCAL_SCHEMA_VERSION = 4;
 
 export class LocalDowngradeError extends Error {
   constructor(
@@ -75,7 +75,7 @@ export async function buildRecoverySnapshotJson(
 }
 
 /**
- * Coerce legacy v1 local item rows into complete v3 RecallItem records without data loss.
+ * Coerce legacy v1-v3 local item rows into complete v4 RecallItem records without data loss.
  */
 export function normalizeRecallItem(raw: Partial<RecallItem> & { id: string }): RecallItem {
   const now = new Date().toISOString();
@@ -90,6 +90,9 @@ export function normalizeRecallItem(raw: Partial<RecallItem> & { id: string }): 
     language: raw.language ?? null,
     tags: Array.isArray(raw.tags) ? raw.tags.map(String) : [],
     private: Boolean(raw.private ?? false),
+    pinned: Boolean(raw.pinned ?? false),
+    collection: raw.collection ? String(raw.collection) : null,
+    template: raw.template ?? null,
     masteryLevel: raw.masteryLevel ?? 'new',
     easinessFactor: typeof raw.easinessFactor === 'number' ? raw.easinessFactor : 2.5,
     interval: typeof raw.interval === 'number' ? raw.interval : 0,

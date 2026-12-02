@@ -1,9 +1,13 @@
+import { useMemo } from 'react';
 import Box from '@mui/material/Box';
+import Checkbox from '@mui/material/Checkbox';
 import Link from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { CodeBlock } from './CodeBlock.js';
+
+const CHECKBOX_LINE_RE = /^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]/;
 
 function sanitizeUrl(uri: string): string {
   const trimmed = uri.trim();
@@ -21,23 +25,51 @@ function sanitizeUrl(uri: string): string {
 }
 
 /**
- * XSS-safe Markdown viewer disallowing raw HTML injection and dangerous URL schemes.
+ * XSS-safe Markdown viewer with clickable GFM checkboxes synced back via onToggleTask.
  */
-export function MarkdownView({ content }: { content: string }) {
+export function MarkdownView({
+  content,
+  onToggleTask,
+}: {
+  content: string;
+  onToggleTask?: (taskIndex: number) => void;
+}) {
+  const taskLineNumbers = useMemo(() => {
+    const lines = content.split('\n');
+    const result: number[] = [];
+    for (let i = 0; i < lines.length; i += 1) {
+      if (CHECKBOX_LINE_RE.test(lines[i] ?? '')) {
+        result.push(i + 1);
+      }
+    }
+    return result;
+  }, [content]);
+
+  let fallbackCounter = 0;
+
   return (
     <Box
       sx={{
-        '& p': { mt: 0, mb: 1.5, lineHeight: 1.65 },
+        '& p': { mt: 0, mb: 1.5, lineHeight: 1.68 },
         '& p:last-child': { mb: 0 },
+        '& h2': { mt: 2.5, mb: 1, fontSize: '1.15rem' },
         '& ul, & ol': { pl: 2.5, my: 1.25 },
-        '& li': { mb: 0.5 },
+        '& ul.contains-task-list': { listStyle: 'none', pl: 0.25 },
+        '& li': { mb: 0.6 },
+        '& li.task-list-item': {
+          display: 'flex',
+          alignItems: 'flex-start',
+          gap: 0.75,
+          minHeight: 32,
+        },
         '& blockquote': {
           m: 0,
-          my: 1.5,
+          my: 1.75,
           pl: 2,
-          borderLeft: '3px solid',
-          borderColor: 'primary.main',
+          borderLeft: '2px solid',
+          borderColor: 'divider',
           color: 'text.secondary',
+          fontStyle: 'italic',
         },
         '& table': {
           width: '100%',
@@ -67,6 +99,33 @@ export function MarkdownView({ content }: { content: string }) {
               </Link>
             );
           },
+          input: ({ type, checked, node }) => {
+            if (type !== 'checkbox') {
+              return <input type={type} readOnly />;
+            }
+            const sourceLine = node?.position?.start?.line;
+            const resolvedIdx =
+              typeof sourceLine === 'number'
+                ? taskLineNumbers.indexOf(sourceLine)
+                : fallbackCounter;
+            const taskIndex = resolvedIdx >= 0 ? resolvedIdx : fallbackCounter;
+            fallbackCounter += 1;
+
+            return (
+              <Checkbox
+                size="small"
+                checked={Boolean(checked)}
+                disabled={!onToggleTask}
+                onChange={() => onToggleTask?.(taskIndex)}
+                slotProps={{
+                  input: {
+                    'aria-label': `Checklist item ${taskIndex + 1}`,
+                  },
+                }}
+                sx={{ p: 0.25, mt: -0.25 }}
+              />
+            );
+          },
           code: ({ className, children }) => {
             const text = String(children ?? '').replace(/\n$/, '');
             const langMatch = /language-([a-zA-Z0-9_+-]+)/.exec(className ?? '');
@@ -75,13 +134,12 @@ export function MarkdownView({ content }: { content: string }) {
               return (
                 <Box
                   component="code"
-                  className="font-mono"
                   sx={{
-                    px: 0.75,
+                    px: 0.65,
                     py: 0.15,
-                    borderRadius: 1,
-                    bgcolor: 'action.hover',
-                    fontSize: '0.85em',
+                    borderRadius: 0.75,
+                    bgcolor: 'var(--rs-tint-sage)',
+                    fontSize: '0.88em',
                   }}
                 >
                   {text}

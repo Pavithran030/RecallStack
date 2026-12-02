@@ -1,5 +1,13 @@
 export type ItemType = 'hint' | 'note';
 
+export type ItemTemplate =
+  | 'blank'
+  | 'study-card'
+  | 'book-highlight'
+  | 'meeting-note'
+  | 'checklist'
+  | 'reference';
+
 export type MasteryLevel = 'new' | 'practicing' | 'relearning' | 'confident';
 
 export type EmbeddingStatus = 'pending' | 'ready' | 'failed';
@@ -22,6 +30,9 @@ export interface RecallItem {
   codeSnippet?: string | null;
   language?: string | null;
   tags: string[];
+  pinned: boolean;
+  collection?: string | null;
+  template?: ItemTemplate | null;
   private: boolean;
   masteryLevel: MasteryLevel;
   easinessFactor: number;
@@ -88,6 +99,9 @@ export interface CreateItemInput {
   codeSnippet?: string | null;
   language?: string | null;
   tags?: string[];
+  pinned?: boolean;
+  collection?: string | null;
+  template?: ItemTemplate | null;
   private?: boolean;
   clientId?: string | null;
 }
@@ -99,6 +113,9 @@ export interface UpdateItemInput {
   codeSnippet?: string | null;
   language?: string | null;
   tags?: string[];
+  pinned?: boolean;
+  collection?: string | null;
+  template?: ItemTemplate | null;
   private?: boolean;
   expectedVersion: number;
 }
@@ -126,7 +143,13 @@ export interface OutboxMutation {
 
 export type SyncPushMutation =
   | { mutationId: string; kind: 'create'; item: CreateItemInput & { id: string } }
-  | { mutationId: string; kind: 'update'; id: string; baseVersion: number; patch: Omit<UpdateItemInput, 'expectedVersion'> }
+  | {
+      mutationId: string;
+      kind: 'update';
+      id: string;
+      baseVersion: number;
+      patch: Omit<UpdateItemInput, 'expectedVersion'>;
+    }
   | { mutationId: string; kind: 'delete'; id: string; baseVersion: number }
   | { mutationId: string; kind: 'review'; id: string; quality: ReviewQuality; reviewedAt: string };
 

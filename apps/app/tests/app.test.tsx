@@ -19,7 +19,7 @@ function createTestHarness(opts: {
   testDbCounter += 1;
   const store = new IndexedDbLocalStore(`recallstack_ui_test_${testDbCounter}_${Date.now()}`);
   if (opts.downgradeError) {
-    vi.spyOn(store, 'init').mockRejectedValue(new LocalDowngradeError(99, 3));
+    vi.spyOn(store, 'init').mockRejectedValue(new LocalDowngradeError(99, 4));
   }
 
   const fileExportMock = vi.fn(async () => undefined);
@@ -35,13 +35,13 @@ function createTestHarness(opts: {
   };
 
   const mockUser = opts.signedIn
-    ? { id: 'u-test', email: 'dev@recallstack.test', name: 'Dev' }
+    ? { id: 'u-test', email: 'reader@recallstack.test', name: 'Reader' }
     : null;
 
   const api = {
     getSession: vi.fn(async () => mockUser),
-    signIn: vi.fn(async () => ({ id: 'u-test', email: 'dev@recallstack.test', name: 'Dev' })),
-    signUp: vi.fn(async () => ({ id: 'u-test', email: 'dev@recallstack.test', name: 'Dev' })),
+    signIn: vi.fn(async () => ({ id: 'u-test', email: 'reader@recallstack.test', name: 'Reader' })),
+    signUp: vi.fn(async () => ({ id: 'u-test', email: 'reader@recallstack.test', name: 'Reader' })),
     signOut: vi.fn(async () => undefined),
     syncPush: vi.fn(async () => []),
     syncPull: vi.fn(async () => ({ changes: [], nextCursor: 'c0', hasMore: false })),
@@ -50,9 +50,9 @@ function createTestHarness(opts: {
     getTrackerStats: vi.fn(async () => ({
       currentStreak: 2,
       longestStreak: 5,
-      dueTodayCount: 2,
+      dueTodayCount: 3,
       totalReviews: 7,
-      mastery: { new: 1, practicing: 2, relearning: 0, confident: 1, total: 4 },
+      mastery: { new: 1, practicing: 2, relearning: 1, confident: 2, total: 6 },
       heatmap: [{ date: '2026-11-30', count: 2 }],
       overdueItems: [],
     })),
@@ -63,46 +63,55 @@ function createTestHarness(opts: {
   return { store, api, platform, fileExportMock };
 }
 
-describe('RecallStack Material UI v9 app suite', () => {
-  it('captures hints via debounced parser on Today, navigates Vault -> Item Edit -> Private toggle', async () => {
+describe('RecallStack universal notes & Botanical Field Folio UI suite', () => {
+  it('captures checklist notes with formatting/collections, navigates Library -> interactive task toggle -> Item Edit -> Private toggle', async () => {
     const h = createTestHarness({ initialPath: '/' });
     render(<App platform={h.platform} initialPath="/" initialStore={h.store} initialApi={h.api} />);
 
-    // Wait for boot & starter vault cards
     expect(await screen.findByText(/Due for Review/i)).toBeInTheDocument();
 
-    // Quick Capture live debounced parsing
-    const captureInput = screen.getByRole('textbox', { name: /Quick capture/i });
+    // Pick Checklist template in composer
+    fireEvent.click(screen.getByRole('button', { name: /^Checklist$/i }));
+
+    const captureInput = screen.getByRole('textbox', { name: /Quick note/i });
     fireEvent.change(captureInput, {
       target: {
-        value: 'Stream compose logs cleanly\n```bash\ndocker compose logs -f api\n```\n#docker',
+        value: 'Packing list: Kyoto Autumn Trip\n- [ ] Passport & ICOCA card\n- [ ] Rain shell\n#travel',
       },
     });
 
-    // Wait > 80ms debounce for chips
-    expect(await screen.findByText('#docker')).toBeInTheDocument();
-    expect(screen.getByText('bash')).toBeInTheDocument();
+    expect(await screen.findByText('#travel')).toBeInTheDocument();
+    expect(screen.getByText('0/2 tasks')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save Note/i }));
 
     await waitFor(async () => {
       const saved = await h.store.getItems(false);
-      expect(saved.some((i) => i.tags.includes('docker'))).toBe(true);
+      expect(saved.some((i) => i.tags.includes('travel') && i.template === 'checklist')).toBe(true);
     });
 
-    // Navigate to Vault via nav item
-    const vaultButtons = screen.getAllByRole('button', { name: /Vault/i });
-    fireEvent.click(vaultButtons[0]!);
+    // Navigate to Library via nav item
+    const libraryButtons = screen.getAllByRole('button', { name: /Library/i });
+    fireEvent.click(libraryButtons[0]!);
 
-    const searchInput = await screen.findByRole('textbox', { name: /Search vault/i });
-    fireEvent.change(searchInput, { target: { value: 'Stream compose logs' } });
-    const hits = await screen.findAllByText(/^Stream compose logs cleanly$/i);
+    const searchInput = await screen.findByRole('textbox', { name: /Search library/i });
+    fireEvent.change(searchInput, { target: { value: 'Kyoto Autumn Trip' } });
+    const hits = await screen.findAllByText(/Packing list: Kyoto Autumn Trip/i);
     expect(hits.length).toBeGreaterThan(0);
 
-    // Click item to open ItemPage and edit + enable Private flag
+    // Open note reading view and click first live Markdown checkbox
     fireEvent.click(hits[0]!);
-    fireEvent.click(await screen.findByRole('button', { name: /Edit/i }));
+    const firstTaskCheckbox = await screen.findByRole('checkbox', { name: /Checklist item 1/i });
+    expect(firstTaskCheckbox).not.toBeChecked();
+    fireEvent.click(firstTaskCheckbox);
 
+    await waitFor(async () => {
+      const stored = (await h.store.getItems(false)).find((i) => i.tags.includes('travel'));
+      expect(stored?.content).toContain('- [x] Passport & ICOCA card');
+    });
+
+    // Switch into Edit mode, reveal Private switch & save
+    fireEvent.click(await screen.findByRole('button', { name: /^Edit$/i }));
     const privSwitch = screen.getByLabelText(/Private item/i);
     fireEvent.click(privSwitch);
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
@@ -111,21 +120,18 @@ describe('RecallStack Material UI v9 app suite', () => {
     await h.store.close();
   });
 
-  it('completes spaced repetition Review session and views Progress heatmap cleanly', async () => {
+  it('completes spaced repetition Review session and renders Progress ledger & heatmap cleanly', async () => {
     const h = createTestHarness({ initialPath: '/review' });
     render(<App platform={h.platform} initialPath="/review" initialStore={h.store} initialApi={h.api} />);
 
-    // Starter seeds contain 3 due items; reveal answer and rate Fresh
-    const revealBtn = await screen.findByRole('button', { name: /Reveal Answer/i });
-    fireEvent.click(revealBtn);
+    const showAnswerBtn = await screen.findByRole('button', { name: /Show Answer/i });
+    fireEvent.click(showAnswerBtn);
 
-    const freshBtn = await screen.findByRole('button', { name: /Fresh \(3\)/i });
-    fireEvent.click(freshBtn);
+    const goodBtn = await screen.findByRole('button', { name: /Good \(3\)/i });
+    fireEvent.click(goodBtn);
 
-    // Next card should appear cleanly
-    expect(await screen.findByRole('button', { name: /Reveal Answer/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Show Answer/i })).toBeInTheDocument();
 
-    // Navigate to Progress
     const progressButtons = screen.getAllByRole('button', { name: /Progress/i });
     fireEvent.click(progressButtons[0]!);
 
@@ -143,12 +149,15 @@ describe('RecallStack Material UI v9 app suite', () => {
       userId: 'u-test',
       clientId: pendingId,
       type: 'hint',
-      title: 'Unsynced note',
+      title: 'Unsynced study card',
       content: 'Should trigger pending outbox warning on sign-out',
       codeSnippet: null,
       language: null,
       tags: ['test'],
       private: false,
+      pinned: false,
+      collection: 'Study',
+      template: 'study-card',
       masteryLevel: 'new',
       easinessFactor: 2.5,
       interval: 0,
@@ -168,7 +177,7 @@ describe('RecallStack Material UI v9 app suite', () => {
       id: uuidv7(),
       entityId: pendingId,
       kind: 'create',
-      payload: { type: 'hint', title: 'Unsynced note', content: 'Body' },
+      payload: { type: 'hint', title: 'Unsynced study card', content: 'Body' },
       attempts: 0,
       createdAt: new Date().toISOString(),
       nextRetryAt: new Date().toISOString(),
@@ -176,20 +185,17 @@ describe('RecallStack Material UI v9 app suite', () => {
 
     render(<App platform={h.platform} initialPath="/settings" initialStore={h.store} initialApi={h.api} />);
 
-    // Toggle FSRS scheduler
     const fsrsBtn = await screen.findByRole('button', { name: /FSRS-6/i });
     fireEvent.click(fsrsBtn);
     await waitFor(async () => {
       expect(await h.store.getMeta('recallstack.scheduler')).toBe('fsrs');
     });
 
-    // Export Markdown invokes platform.fileExport
     fireEvent.click(screen.getByRole('button', { name: /Export Markdown/i }));
     await waitFor(() => {
       expect(h.fileExportMock).toHaveBeenCalledTimes(1);
     });
 
-    // Sign out with pending item triggers confirmation dialog instead of wiping silently
     fireEvent.click(screen.getByRole('button', { name: /^Sign Out$/i }));
     expect(await screen.findByText(/Unsynced Changes Remaining/i)).toBeInTheDocument();
 

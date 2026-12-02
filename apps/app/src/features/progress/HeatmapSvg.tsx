@@ -6,7 +6,7 @@ import type { HeatmapDay } from '@recallstack/shared';
 function opacityForCount(count: number): number {
   if (count <= 0) return 0;
   if (count === 1) return 0.35;
-  if (count <= 3) return 0.65;
+  if (count <= 3) return 0.68;
   return 1;
 }
 
@@ -41,8 +41,10 @@ export function HeatmapSvg({ days }: { days: readonly HeatmapDay[] }) {
               width={cell}
               height={cell}
               rx={3}
-              fill={op === 0 ? 'var(--mui-palette-action-hover)' : 'var(--mui-palette-primary-main)'}
+              fill={op === 0 ? 'var(--rs-tint-sage)' : 'var(--mui-palette-primary-main)'}
               fillOpacity={op === 0 ? 1 : op}
+              stroke="var(--mui-palette-divider)"
+              strokeWidth={op === 0 ? 0.75 : 0}
             >
               <title>{`${day.date}: ${day.count} review${day.count === 1 ? '' : 's'}`}</title>
             </rect>
@@ -50,18 +52,23 @@ export function HeatmapSvg({ days }: { days: readonly HeatmapDay[] }) {
         })}
       </svg>
 
-      <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', justifyContent: 'flex-start', mt: 1.25 }}>
+      <Stack
+        direction="row"
+        sx={{ alignItems: 'center', justifyContent: 'flex-start', gap: 0.75, mt: 1.25 }}
+      >
         <Typography variant="caption" color="text.secondary">
           Less
         </Typography>
-        {[0, 0.35, 0.65, 1].map((op, i) => (
+        {[0, 0.35, 0.68, 1].map((op, i) => (
           <Box
             key={i}
             sx={{
               width: 11,
               height: 11,
               borderRadius: 0.5,
-              bgcolor: op === 0 ? 'action.hover' : 'primary.main',
+              bgcolor: op === 0 ? 'var(--rs-tint-sage)' : 'primary.main',
+              border: op === 0 ? '1px solid' : 'none',
+              borderColor: 'divider',
               opacity: op === 0 ? 1 : op,
             }}
           />

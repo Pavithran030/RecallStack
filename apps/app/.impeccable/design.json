@@ -1,0 +1,244 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-02T04:40:00.000Z",
+  "title": "Design System: RecallStack — Botanical Field Folio",
+  "extensions": {
+    "colorMeta": {
+      "pine-rail": {
+        "role": "primary",
+        "displayName": "Botanical Pine Rail",
+        "canonical": "#14362B",
+        "tonalRamp": ["#06140F", "#0B221A", "#0E271E", "#14362B", "#1E4D3E", "#3B6E5C", "#78A896", "#CEE5DC"]
+      },
+      "pine-deep": {
+        "role": "primary",
+        "displayName": "Pine Deep Border",
+        "canonical": "#0E271E",
+        "tonalRamp": ["#050E0B", "#0A1B15", "#0E271E", "#16392C", "#245241", "#447361", "#82AC9B", "#D3E8DF"]
+      },
+      "warm-chalk": {
+        "role": "neutral",
+        "displayName": "Warm Chalk Ground",
+        "canonical": "#F5F5F0",
+        "tonalRamp": ["#242420", "#42423B", "#63635A", "#86867B", "#ABABA0", "#CECEC4", "#E5E5DC", "#F5F5F0"]
+      },
+      "pure-sheet": {
+        "role": "neutral",
+        "displayName": "Pure Chalk Sheet",
+        "canonical": "#FFFFFF",
+        "tonalRamp": ["#262626", "#454545", "#666666", "#8A8A8A", "#ADADAD", "#CFCFCF", "#EAEAEA", "#FFFFFF"]
+      },
+      "soft-sage": {
+        "role": "neutral",
+        "displayName": "Soft Sage Tint",
+        "canonical": "#E8EEE9",
+        "tonalRamp": ["#1B231C", "#334236", "#4D6351", "#69856E", "#8AA68F", "#AEC4B2", "#CEDCD0", "#E8EEE9"]
+      },
+      "ochre-horizon": {
+        "role": "secondary",
+        "displayName": "Warm Ochre Horizon",
+        "canonical": "#FFF7EB",
+        "tonalRamp": ["#33220D", "#573B17", "#7D5623", "#A67332", "#CA9349", "#E5B773", "#F6D9AC", "#FFF7EB"]
+      },
+      "ochre-ink": {
+        "role": "secondary",
+        "displayName": "Warm Ochre Ink",
+        "canonical": "#8A4206",
+        "tonalRamp": ["#2B1302", "#4B2203", "#6B3204", "#8A4206", "#B4590E", "#D67B2E", "#ECA96E", "#FAE0C5"]
+      },
+      "ochre-border": {
+        "role": "secondary",
+        "displayName": "Ochre Horizon Rule",
+        "canonical": "#E9C896",
+        "tonalRamp": ["#32230E", "#523B1A", "#755529", "#9B733C", "#BF9253", "#D8B076", "#E9C896", "#F7E9D2"]
+      },
+      "forest-ink": {
+        "role": "neutral",
+        "displayName": "Deep Forest Ink",
+        "canonical": "#14221B",
+        "tonalRamp": ["#09100C", "#14221B", "#21362B", "#335141", "#4C705D", "#6F9480", "#A0BEB0", "#DAE7E0"]
+      },
+      "botanical-slate": {
+        "role": "neutral",
+        "displayName": "Botanical Slate",
+        "canonical": "#4F5D55",
+        "tonalRamp": ["#191F1B", "#2D3631", "#414E47", "#4F5D55", "#6B7C72", "#8E9E94", "#B7C4BC", "#E3EAE6"]
+      },
+      "hairline-rule": {
+        "role": "neutral",
+        "displayName": "Natural Paper Rule",
+        "canonical": "#DFDFD6",
+        "tonalRamp": ["#262621", "#42423A", "#616156", "#828275", "#A4A496", "#C3C3B6", "#DFDFD6", "#F1F1EC"]
+      },
+      "pine-charcoal": {
+        "role": "neutral",
+        "displayName": "Dark Pine Charcoal",
+        "canonical": "#111413",
+        "tonalRamp": ["#0B0D0C", "#111413", "#1E2422", "#313A37", "#4A5652", "#6D7B76", "#9DA9A5", "#D6DDDA"]
+      },
+      "pine-sheet-dark": {
+        "role": "neutral",
+        "displayName": "Dark Pine Sheet",
+        "canonical": "#181C1A",
+        "tonalRamp": ["#0D100E", "#181C1A", "#252C28", "#37423C", "#4F5E56", "#718379", "#9FB0A7", "#D8E2DC"]
+      },
+      "rail-dark": {
+        "role": "neutral",
+        "displayName": "Dark Workspace Rail",
+        "canonical": "#0D1A15",
+        "tonalRamp": ["#070F0C", "#0D1A15", "#172E25", "#244739", "#376552", "#588974", "#8CB6A4", "#CEE3DA"]
+      },
+      "sage-emerald": {
+        "role": "primary",
+        "displayName": "Dark Sage Emerald",
+        "canonical": "#6EE7B7",
+        "tonalRamp": ["#0B2D20", "#134B36", "#1D6E50", "#2A966E", "#42BE90", "#6EE7B7", "#A3F3D3", "#DCFCEB"]
+      },
+      "dark-ink": {
+        "role": "neutral",
+        "displayName": "Chalk Dark Text",
+        "canonical": "#F2F4F0",
+        "tonalRamp": ["#21241E", "#3B4036", "#596052", "#798271", "#9BA593", "#BEC6B7", "#DBE1D6", "#F2F4F0"]
+      },
+      "dark-muted": {
+        "role": "neutral",
+        "displayName": "Dark Botanical Muted",
+        "canonical": "#B0BDB5",
+        "tonalRamp": ["#1E2521", "#354039", "#4F5E55", "#6C7E73", "#8B9E92", "#B0BDB5", "#CED7D1", "#EBF0ED"]
+      },
+      "dark-rule": {
+        "role": "neutral",
+        "displayName": "Dark Hairline Rule",
+        "canonical": "#2A332E",
+        "tonalRamp": ["#131815", "#1F2622", "#2A332E", "#3E4B44", "#586960", "#7B8C83", "#A9B7AF", "#DCE3DF"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display Serif", "purpose": "Page titles, editorial reading headlines, and active recall prompts." },
+      "headline": { "displayName": "Section Headline Serif", "purpose": "Workspace section dividers, horizon headers, and workspace wordmark." },
+      "title": { "displayName": "Subsection Grotesk", "purpose": "Compact card headers, checklist widgets, and list row titles." },
+      "subheading": { "displayName": "Reading Subheading", "purpose": "In-note Markdown section headings inside reading mode." },
+      "body": { "displayName": "Reading Prose", "purpose": "Markdown body copy capped to 68ch in reading view and multiline lists." },
+      "label": { "displayName": "Control & Metadata", "purpose": "Chips, counters (tabular-nums), secondary descriptions, and actions." },
+      "caption": { "displayName": "Inline Badge Caption", "purpose": "Compact 12px inline pin state indicator." },
+      "mono": { "displayName": "Reference / Formula Mono", "purpose": "Strictly scoped inside optional .code-reference formula and snippet blocks." }
+    },
+    "shadows": [],
+    "motion": [
+      { "name": "chip-border-snap", "value": "border-color 120ms ease-out, box-shadow 120ms ease-out", "purpose": "Crisp non-flashing chip toggle state transitions." },
+      { "name": "reduced-motion", "value": "0.01ms", "purpose": "Honors prefers-reduced-motion: reduce globally across UI controls." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "600px" },
+      { "name": "md", "value": "900px" },
+      { "name": "lg", "value": "1200px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Flat deep botanical pine CTA with high-contrast chalk text.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">Save Note</button>",
+      "css": ".ds-btn-primary { background: #14362B; color: #FFFFFF; border: none; border-radius: 8px; padding: 8px 16px; min-height: 40px; font-family: 'Hanken Grotesk Variable', system-ui, sans-serif; font-size: 0.875rem; font-weight: 600; cursor: pointer; } .ds-btn-primary:hover { background: #0E271E; } .ds-btn-primary:focus-visible { outline: 2px solid #14362B; outline-offset: 2px; }"
+    },
+    {
+      "name": "Rail Capture Button",
+      "kind": "button",
+      "refersTo": "rail-cta",
+      "description": "Chalk-filled full-width primary capture CTA anchored atop the pine rail.",
+      "html": "<button class=\"ds-rail-cta\" type=\"button\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z\"/></svg>New Note (Ctrl+K)</button>",
+      "css": ".ds-rail-cta { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; background: #F5F5F0; color: #14221B; border: none; border-radius: 8px; padding: 8px 16px; min-height: 42px; font-family: 'Hanken Grotesk Variable', system-ui, sans-serif; font-size: 0.875rem; font-weight: 600; cursor: pointer; } .ds-rail-cta:hover { opacity: 0.92; } .ds-rail-cta:focus-visible { outline: 2px solid #F5F5F0; outline-offset: 2px; }"
+    },
+    {
+      "name": "Chalk Sheet Container",
+      "kind": "card",
+      "refersTo": "sheet-surface",
+      "description": "Zero-elevation white paper surface with 1px natural hairline perimeter.",
+      "html": "<div class=\"ds-sheet\"><h3>Quick Note Composer</h3><p>Unboxed hairline hierarchy keeps everyday notes quiet and legible.</p></div>",
+      "css": ".ds-sheet { background: #FFFFFF; color: #14221B; border: 1px solid #DFDFD6; border-radius: 8px; padding: 20px; font-family: 'Hanken Grotesk Variable', system-ui, sans-serif; } .ds-sheet h3 { margin: 0 0 6px; font-size: 0.9875rem; font-weight: 600; } .ds-sheet p { margin: 0; font-size: 0.84375rem; color: #4F5D55; line-height: 1.55; }"
+    },
+    {
+      "name": "Due Horizon Box",
+      "kind": "card",
+      "refersTo": "horizon-panel",
+      "description": "Warm ochre focal plate highlighting active spaced-recall count.",
+      "html": "<div class=\"ds-horizon\"><h2>Due for Review</h2><div class=\"ds-num\">4</div><p>cards queued for active recall across your notebooks.</p></div>",
+      "css": ".ds-horizon { background: #FFF7EB; color: #14221B; border: 1px solid #E9C896; border-radius: 8px; padding: 20px; font-family: 'Hanken Grotesk Variable', system-ui, sans-serif; } .ds-horizon h2 { margin: 0 0 8px; font-family: 'Literata Variable', Georgia, serif; font-size: 1.25rem; font-weight: 600; } .ds-num { font-family: 'Literata Variable', Georgia, serif; font-size: 1.875rem; font-weight: 600; font-variant-numeric: tabular-nums; margin-bottom: 6px; } .ds-horizon p { margin: 0; font-size: 0.84375rem; color: #4F5D55; }"
+    },
+    {
+      "name": "Template & Filter Chips",
+      "kind": "chip",
+      "refersTo": "filter-chip-active",
+      "description": "6px rectangular filter pills with instant high-contrast active state.",
+      "html": "<div class=\"ds-chips\"><button class=\"ds-chip ds-chip-active\" type=\"button\">Checklists</button><button class=\"ds-chip\" type=\"button\">Pinned</button></div>",
+      "css": ".ds-chips { display: flex; gap: 6px; } .ds-chip { border-radius: 6px; padding: 4px 10px; font-family: 'Hanken Grotesk Variable', system-ui, sans-serif; font-size: 0.8125rem; font-weight: 500; border: 1px solid #DFDFD6; background: transparent; color: #14221B; cursor: pointer; transition: border-color 120ms ease-out; } .ds-chip-active { background: #14362B; color: #FFFFFF; border-color: #14362B; } .ds-chip:focus-visible { outline: 2px solid #14362B; outline-offset: 2px; }"
+    },
+    {
+      "name": "Markdown Formatting Bar",
+      "kind": "custom",
+      "refersTo": "formatting-toolbar",
+      "description": "Soft-sage toolbar housing accessible note & checklist formatting actions.",
+      "html": "<div class=\"ds-toolbar\" role=\"toolbar\"><button class=\"ds-tb-btn\" type=\"button\" aria-label=\"Checklist\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2m0 16H5V5h14zM17.99 9l-1.41-1.42-6.59 6.59-2.58-2.57-1.42 1.41 4 3.99z\"/></svg></button></div>",
+      "css": ".ds-toolbar { display: flex; gap: 4px; padding: 4px 6px; border-radius: 8px; background: #E8EEE9; } .ds-tb-btn { width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; background: transparent; color: #14221B; border: none; border-radius: 8px; cursor: pointer; } .ds-tb-btn:hover { background: rgba(20, 54, 43, 0.08); } .ds-tb-btn:focus-visible { outline: 2px solid #14362B; outline-offset: 2px; }"
+    },
+    {
+      "name": "Workspace Rail Navigation Item",
+      "kind": "nav",
+      "description": "Full-row pine rail item with active pill tint and accessible focus outline.",
+      "html": "<nav class=\"ds-rail\"><a class=\"ds-nav ds-nav-active\" href=\"#\">Today</a><a class=\"ds-nav\" href=\"#\">Library</a></nav>",
+      "css": ".ds-rail { background: #14362B; padding: 12px; border-radius: 8px; display: flex; flex-direction: column; gap: 4px; width: 220px; } .ds-nav { display: block; padding: 10px 12px; border-radius: 8px; color: #F4F7F4; text-decoration: none; font-family: 'Hanken Grotesk Variable', system-ui, sans-serif; font-size: 0.9375rem; font-weight: 500; } .ds-nav:hover { background: rgba(255,255,255,0.09); } .ds-nav-active { background: rgba(255,255,255,0.16); font-weight: 600; } .ds-nav:focus-visible { outline: 2px solid #F5F5F0; outline-offset: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Botanical Field Folio",
+    "overview": "RecallStack treats everyday notes, interactive checklists, book highlights, study flashcards, and technical references like pages in a durable field journal. Rather than enclosing every fragment inside shadowed dashboard cards, screens layer a grounded deep botanical pine workspace rail beside sunlit warm-chalk canvas space structured by crisp 1px horizontal hairlines.\n\nThis visual language works equally well in bright study environments and evening reading sessions. Light mode anchors the reader in warm paper and forest-charcoal ink, while dark mode shifts smoothly into pine-charcoal surfaces accented with high-contrast emerald sage so late-night recall feels restorative rather than clinical.",
+    "keyCharacteristics": [
+      "Deep botanical pine sidebar rail framing a calm warm-chalk workspace canvas",
+      "Warm editorial serif headings (Literata Variable) paired cleanly with humane grotesk UI prose (Hanken Grotesk Variable)",
+      "Flat paper hierarchy built with 1px hairline rules and muted sage surface tints instead of drop shadows",
+      "Warm ochre tints reserved strictly for spaced-review readiness and pinned favorites",
+      "Zero decorative eyebrows, stacked uniform card grids, or developer-only visual jargon"
+    ],
+    "rules": [
+      {
+        "name": "The Scoped Accent Rule",
+        "body": "Reserve saturated ochre (#FFF7EB / #8A4206) solely for spaced-repetition readiness and pin state; keep writing and reading surfaces quiet monochrome chalk and pine.",
+        "section": "colors"
+      },
+      {
+        "name": "The Token Separation Rule",
+        "body": "Define raw hex colors exclusively inside theme.ts and app.css; feature components consume only theme.vars or --rs-* custom properties.",
+        "section": "colors"
+      },
+      {
+        "name": "The No-Monospace-Chrome Rule",
+        "body": "Monospace glyphs apply strictly inside .code-reference formula/snippet blocks and never appear on navigation tags, timestamps, streak pills, or counts.",
+        "section": "typography"
+      },
+      {
+        "name": "The Heading Autonomy Rule",
+        "body": "Headings speak on their own without tracked uppercase eyebrow kickers stacked above them.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat-By-Default Rule",
+        "body": "Sheets rest directly on the chalk ground at elevation: 0 with 1px rules; depth shifts only via subtle surface tint or 2px focus rings on interaction.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do preserve 1px hairline rules and asymmetric 8:4 workspace proportions on desktop rather than boxing every note row into individual cards.",
+      "Do apply .tabular-nums on every numeric streak, checklist counter (2/5), review count, and notebook count.",
+      "Do isolate potentially destructive buttons (Delete note) in open whitespace at the bottom of the reading sheet rather than alongside Edit.",
+      "Do keep starter notes, placeholders, and templates domain-agnostic across everyday life, study, reading, work, and optional technical reference."
+    ],
+    "donts": [
+      "Don't place tracked uppercase eyebrow kickers above headings.",
+      "Don't render multiple clickable Chip elements inside a ListItemButton (violates WCAG nested-interactive).",
+      "Don't show empty Code Snippet or Language fields by default on casual notes; keep reference blocks behind an opt-in collapse toggle unless the Reference template is selected or content already exists.",
+      "Don't use raw hex colors inside feature .tsx components—add semantic CSS variables or MUI palette tokens centrally in theme.ts and app.css."
+    ]
+  }
+}

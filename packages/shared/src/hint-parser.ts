@@ -174,12 +174,16 @@ export function parseQuickCapture(rawInput: string): ParsedQuickCapture {
 
   rawTags.push(...trailingTags);
 
-  const firstLine = (content.split(/\r?\n/)[0] ?? content).replace(/^#+\s*/, '').trim();
-  const type: ItemType = explicitType ?? (isMultilineNote || content.length > 240 ? 'note' : 'hint');
+  const firstLine = (content.split(/\r?\n/)[0] ?? content)
+    .replace(/^#+\s*/, '')
+    .replace(/^[-*+]\s+\[[ xX]\]\s*/, '')
+    .trim();
+  const hasChecklist = /(?:^|\r?\n)\s*(?:[-*+]|\d+\.)\s+\[[ xX]\]/.test(content);
+  const type: ItemType = explicitType ?? (isMultilineNote || hasChecklist || content.length > 240 ? 'note' : 'hint');
 
   return {
     type,
-    title: truncateTitle(firstLine || codeSnippet || 'Quick Hint'),
+    title: truncateTitle(firstLine || codeSnippet || 'Untitled Note'),
     content: content || codeSnippet || '',
     codeSnippet,
     language,
@@ -203,6 +207,9 @@ export function buildCreateItemPayload(
     codeSnippet: overrides?.codeSnippet !== undefined ? overrides.codeSnippet : parsed.codeSnippet,
     language: overrides?.language !== undefined ? overrides.language : parsed.language,
     tags: normalizeTags([...(parsed.tags ?? []), ...(overrides?.tags ?? [])]),
+    pinned: overrides?.pinned ?? false,
+    collection: overrides?.collection !== undefined ? overrides.collection : null,
+    template: overrides?.template !== undefined ? overrides.template : null,
     private: overrides?.private ?? false,
     clientId: overrides?.clientId,
   };

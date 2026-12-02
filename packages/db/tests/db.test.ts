@@ -35,6 +35,7 @@ async function createPgliteRecallDb() {
     '../drizzle/0000_great_lionheart.sql',
     '../drizzle/0001_dazzling_corsair.sql',
     '../drizzle/0002_triggers_trgm_and_rpcs.sql',
+    '../drizzle/0003_jittery_james_howlett.sql',
   ];
 
   for (const rel of files) {
@@ -129,9 +130,15 @@ describe('PGlite PostgreSQL integration (migrations, sync v2, FTS, reviews, rate
       content: 'Keep staged changes cleanly',
       codeSnippet: 'git reset --soft HEAD~1',
       tags: ['git'],
+      pinned: true,
+      collection: 'Engineering',
+      template: 'reference',
     });
     expect(wasCreated).toBe(true);
     expect(created.id).toBe(sharedId);
+    expect(created.pinned).toBe(true);
+    expect(created.collection).toBe('Engineering');
+    expect(created.template).toBe('reference');
 
     // Same user replay returns 200 existing item idempotently
     const replay = await aliceRepo.createItem({

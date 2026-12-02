@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
+import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import List from '@mui/material/List';
 import ListItem from '@mui/material/ListItem';
 import ListItemButton from '@mui/material/ListItemButton';
 import ListItemText from '@mui/material/ListItemText';
-import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import type { RecallItem } from '@recallstack/shared';
@@ -50,28 +50,38 @@ export function RelatedSidebar({
   const related = remoteRelated ?? localRelated;
 
   return (
-    <Paper sx={{ p: 2 }}>
+    <Box
+      sx={{
+        p: 2,
+        borderRadius: 1,
+        border: '1px solid',
+        borderColor: 'divider',
+        bgcolor: 'background.paper',
+      }}
+    >
       <Stack spacing={1.5}>
-        <Typography variant="h3">Related Items</Typography>
+        <Typography variant="h3">Related Notes</Typography>
         {related.length === 0 ? (
           <Typography variant="body2" color="text.secondary">
             {item.private
-              ? 'Private items remain isolated from remote semantic links.'
-              : 'Add shared #tags or related technical notes to connect items.'}
+              ? 'Private notes stay local and excluded from cloud similarity links.'
+              : 'Add a collection or shared #tags to link connected notes together.'}
           </Typography>
         ) : (
           <List dense disablePadding>
-            {related.map((rel) => (
-              <ListItem key={rel.id} disablePadding>
+            {related.map((rel, idx) => (
+              <ListItem key={rel.id} disablePadding divider={idx < related.length - 1}>
                 <ListItemButton
                   onClick={() => onSelect(rel.id)}
-                  sx={{ borderRadius: 1, px: 1 }}
+                  sx={{ borderRadius: 1, px: 1, py: 1 }}
                 >
                   <ListItemText
                     primary={rel.title}
                     secondary={
-                      <Stack direction="row" spacing={0.5} sx={{ mt: 0.5, flexWrap: 'wrap' }}>
-                        <Chip size="small" label={rel.type === 'hint' ? 'Hint' : 'Note'} variant="outlined" />
+                      <Stack direction="row" sx={{ mt: 0.5, flexWrap: 'wrap', gap: 0.5 }}>
+                        {rel.collection ? (
+                          <Chip size="small" label={rel.collection} variant="outlined" />
+                        ) : null}
                         {rel.tags.slice(0, 2).map((t) => (
                           <Chip key={t} size="small" label={`#${t}`} />
                         ))}
@@ -85,6 +95,6 @@ export function RelatedSidebar({
           </List>
         )}
       </Stack>
-    </Paper>
+    </Box>
   );
 }

@@ -52,10 +52,18 @@ function RouteView({
   if (pathname === '/vault') {
     const rawFilter = params.get('filter');
     const filter: VaultFilter =
-      rawFilter === 'hint' || rawFilter === 'note' || rawFilter === 'overdue' ? rawFilter : 'all';
+      rawFilter === 'pinned' ||
+      rawFilter === 'hint' ||
+      rawFilter === 'note' ||
+      rawFilter === 'checklist' ||
+      rawFilter === 'overdue'
+        ? rawFilter
+        : 'all';
+    const initialCollection = params.get('collection');
     return (
       <VaultPage
         initialFilter={filter}
+        initialCollection={initialCollection}
         onNavigate={onNavigate}
         onOpenCapture={onOpenCapture}
       />
@@ -108,7 +116,8 @@ export function App({
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const [pathnameOnly = '/'] = locationUrl.split('?');
+  const [pathnameOnly] = locationUrl.split('?');
+  void pathnameOnly;
 
   return (
     <PlatformContext.Provider value={platform}>
@@ -116,7 +125,7 @@ export function App({
         <CssBaseline enableColorScheme />
         <RecallProvider initialStore={initialStore} initialApi={initialApi}>
           <AppShell
-            pathname={pathnameOnly}
+            locationUrl={locationUrl}
             onNavigate={navigate}
             onOpenCapture={() => setCaptureOpen(true)}
           >

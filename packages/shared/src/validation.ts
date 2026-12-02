@@ -6,6 +6,7 @@ export const ITEM_SIZE_CAPS = {
   contentMax: 50_000,
   codeMax: 20_000,
   languageMax: 32,
+  collectionMax: 48,
   tagsMax: 20,
   tagMaxLen: 32,
   maxItemsPerUser: 20_000,
@@ -13,6 +14,15 @@ export const ITEM_SIZE_CAPS = {
 } as const;
 
 export const itemTypeSchema = z.enum(['hint', 'note']);
+
+export const itemTemplateSchema = z.enum([
+  'blank',
+  'study-card',
+  'book-highlight',
+  'meeting-note',
+  'checklist',
+  'reference',
+]);
 
 export const reviewQualitySchema = z.union([z.literal(1), z.literal(3), z.literal(5)]);
 
@@ -22,6 +32,18 @@ const tagsArraySchema = z
   .default([])
   .transform((tags) => normalizeTags(tags));
 
+const collectionSchema = z
+  .string()
+  .trim()
+  .max(ITEM_SIZE_CAPS.collectionMax)
+  .nullable()
+  .optional()
+  .transform((val) => {
+    if (!val) return null;
+    const collapsed = val.replace(/\s+/g, ' ').trim();
+    return collapsed.length > 0 ? collapsed : null;
+  });
+
 export const createItemSchema = z.object({
   id: z.string().uuid().optional(),
   type: itemTypeSchema.default('hint'),
@@ -30,6 +52,9 @@ export const createItemSchema = z.object({
   codeSnippet: z.string().max(ITEM_SIZE_CAPS.codeMax).nullable().optional(),
   language: z.string().trim().max(ITEM_SIZE_CAPS.languageMax).nullable().optional(),
   tags: tagsArraySchema,
+  pinned: z.boolean().optional().default(false),
+  collection: collectionSchema,
+  template: itemTemplateSchema.nullable().optional(),
   private: z.boolean().optional().default(false),
   clientId: z.string().trim().min(1).max(128).nullable().optional(),
 });
@@ -41,6 +66,9 @@ const itemPatchFields = {
   codeSnippet: z.string().max(ITEM_SIZE_CAPS.codeMax).nullable().optional(),
   language: z.string().trim().max(ITEM_SIZE_CAPS.languageMax).nullable().optional(),
   tags: tagsArraySchema.optional(),
+  pinned: z.boolean().optional(),
+  collection: collectionSchema,
+  template: itemTemplateSchema.nullable().optional(),
   private: z.boolean().optional(),
 };
 
@@ -60,6 +88,9 @@ export const updateItemSchema = z
       val.codeSnippet !== undefined ||
       val.language !== undefined ||
       val.tags !== undefined ||
+      val.pinned !== undefined ||
+      val.collection !== undefined ||
+      val.template !== undefined ||
       val.private !== undefined,
     { message: 'At least one field must be updated' },
   );

@@ -6,7 +6,13 @@ import {
   type SyncPullChange,
 } from '@recallstack/shared';
 import type { SqlDriver } from '../../platform/types.js';
-import { rowToOutboxMutation, rowToRecallItem, runSqliteMigrations } from './migrations.js';
+import {
+  SQLITE_UPSERT_ITEM_SQL,
+  recallItemToSqlParams,
+  rowToOutboxMutation,
+  rowToRecallItem,
+  runSqliteMigrations,
+} from './migrations.js';
 import {
   CURRENT_LOCAL_SCHEMA_VERSION,
   buildRecoverySnapshotJson,
@@ -48,40 +54,7 @@ export class SqliteLocalStore implements LocalStore {
 
   private async upsertItemOn(tx: SqlDriver, raw: RecallItem): Promise<void> {
     const item = normalizeRecallItem(raw);
-    await tx.run(
-      `INSERT OR REPLACE INTO items (
-        id, user_id, client_id, type, title, content, code_snippet, language,
-        tags_json, private, mastery_level, easiness_factor, interval, repetitions,
-        next_review_at, last_reviewed_at, embedding_status, embedding_error,
-        embedding_model, version, deleted_at, created_at, updated_at, sync_state
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-      [
-        item.id,
-        item.userId,
-        item.clientId ?? null,
-        item.type,
-        item.title,
-        item.content,
-        item.codeSnippet ?? null,
-        item.language ?? null,
-        JSON.stringify(item.tags),
-        item.private ? 1 : 0,
-        item.masteryLevel,
-        item.easinessFactor,
-        item.interval,
-        item.repetitions,
-        item.nextReviewAt,
-        item.lastReviewedAt ?? null,
-        item.embeddingStatus,
-        item.embeddingError ?? null,
-        item.embeddingModel ?? null,
-        item.version,
-        item.deletedAt ?? null,
-        item.createdAt,
-        item.updatedAt,
-        item.syncState ?? 'synced',
-      ],
-    );
+    await tx.run(SQLITE_UPSERT_ITEM_SQL, recallItemToSqlParams(item));
   }
 
   async getItems(includeDeleted: boolean = false): Promise<RecallItem[]> {
@@ -125,6 +98,9 @@ export class SqliteLocalStore implements LocalStore {
       codeSnippet: null,
       language: null,
       tags: [],
+      pinned: false,
+      collection: null,
+      template: null,
       deletedAt,
       updatedAt: deletedAt,
       version: version ?? existing.version + 1,

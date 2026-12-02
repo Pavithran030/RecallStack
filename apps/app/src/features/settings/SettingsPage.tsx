@@ -99,7 +99,7 @@ export function SettingsPage() {
       if (authTab === 'signin') {
         await signIn(email.trim(), password);
       } else {
-        await signUp(name.trim() || 'Developer', email.trim(), password, inviteCode.trim() || undefined);
+        await signUp(name.trim() || 'Reader', email.trim(), password, inviteCode.trim() || undefined);
       }
       setPassword('');
     } catch (err) {
@@ -111,10 +111,10 @@ export function SettingsPage() {
 
   return (
     <Stack spacing={3}>
-      <Box>
+      <Box sx={{ pb: 1.25, borderBottom: '1px solid', borderColor: 'divider' }}>
         <Typography variant="h1">Settings</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          Cloud sync account, theme appearance, scheduling engine, and data backups.
+          Cloud sync account, paper appearance, spaced repetition engine, and backups.
         </Typography>
       </Box>
 

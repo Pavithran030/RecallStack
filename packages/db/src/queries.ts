@@ -51,6 +51,9 @@ const itemPublicColumns = {
   codeSnippet: items.codeSnippet,
   language: items.language,
   tags: items.tags,
+  pinned: items.pinned,
+  collection: items.collection,
+  template: items.template,
   private: items.private,
   masteryLevel: items.masteryLevel,
   easinessFactor: items.easinessFactor,
@@ -210,6 +213,8 @@ export function createScopedRepository(db: RecallDb, userId: string) {
   const listItems = async (params?: {
     type?: 'hint' | 'note';
     tag?: string;
+    collection?: string;
+    pinnedOnly?: boolean;
     overdueOnly?: boolean;
     cursor?: string;
     limit?: number;
@@ -222,6 +227,12 @@ export function createScopedRepository(db: RecallDb, userId: string) {
     }
     if (params?.tag) {
       conditions.push(sql`${items.tags} @> ARRAY[${params.tag}]::text[]`);
+    }
+    if (params?.collection) {
+      conditions.push(eq(items.collection, params.collection));
+    }
+    if (params?.pinnedOnly) {
+      conditions.push(eq(items.pinned, true));
     }
     if (params?.overdueOnly) {
       conditions.push(sql`${items.nextReviewAt} < NOW() - INTERVAL '14 days'`);
@@ -284,6 +295,9 @@ export function createScopedRepository(db: RecallDb, userId: string) {
         codeSnippet: input.codeSnippet ?? null,
         language: input.language ?? null,
         tags: input.tags ?? [],
+        pinned: Boolean(input.pinned),
+        collection: input.collection ?? null,
+        template: input.template ?? null,
         private: isPrivate,
         embeddingStatus: isPrivate ? 'failed' : 'pending',
         embeddingError: isPrivate ? 'Private item: AI indexing disabled' : null,
@@ -332,7 +346,8 @@ export function createScopedRepository(db: RecallDb, userId: string) {
       input.title !== undefined ||
       input.content !== undefined ||
       input.codeSnippet !== undefined ||
-      input.tags !== undefined;
+      input.tags !== undefined ||
+      input.collection !== undefined;
 
     const resetToPrivate = nextPrivate && !existingRow.private;
     const shouldReindex = !nextPrivate && (textChanged || (existingRow.private && input.private === false));
@@ -346,6 +361,9 @@ export function createScopedRepository(db: RecallDb, userId: string) {
         codeSnippet: input.codeSnippet !== undefined ? input.codeSnippet : existingRow.codeSnippet,
         language: input.language !== undefined ? input.language : existingRow.language,
         tags: input.tags ?? existingRow.tags,
+        pinned: input.pinned !== undefined ? input.pinned : existingRow.pinned,
+        collection: input.collection !== undefined ? input.collection : existingRow.collection,
+        template: input.template !== undefined ? input.template : existingRow.template,
         private: nextPrivate,
         embedding: resetToPrivate ? null : undefined,
         embeddingContentHash: resetToPrivate || shouldReindex ? null : undefined,
@@ -427,6 +445,9 @@ export function createScopedRepository(db: RecallDb, userId: string) {
         codeSnippet: null,
         language: null,
         tags: [],
+        pinned: false,
+        collection: null,
+        template: null,
         embedding: null,
         embeddingContentHash: null,
         embeddingError: null,
@@ -457,7 +478,7 @@ export function createScopedRepository(db: RecallDb, userId: string) {
     const reviewedAtIso = params.reviewedAt ? new Date(params.reviewedAt).toISOString() : new Date().toISOString();
     const result = await db.execute(sql`
       SELECT
-        id, user_id, client_id, type, title, content, code_snippet, language, tags, private,
+        id, user_id, client_id, type, title, content, code_snippet, language, tags, pinned, collection, template, private,
         mastery_level, easiness_factor, interval, repetitions, next_review_at,
         last_reviewed_at, embedding_status, embedding_error, embedding_model,
         version, deleted_at, created_at, updated_at
@@ -487,7 +508,7 @@ export function createScopedRepository(db: RecallDb, userId: string) {
 
     const result = await db.execute(sql`
       SELECT
-        id, user_id, client_id, type, title, content, code_snippet, language, tags, private,
+        id, user_id, client_id, type, title, content, code_snippet, language, tags, pinned, collection, template, private,
         mastery_level, easiness_factor, interval, repetitions, next_review_at,
         last_reviewed_at, embedding_status, embedding_error, embedding_model,
         version, deleted_at, created_at, updated_at
@@ -703,7 +724,7 @@ export function createScopedRepository(db: RecallDb, userId: string) {
         )
         SELECT
           i.id, i.user_id, i.client_id, i.type, i.title, i.content, i.code_snippet, i.language,
-          i.tags, i.private, i.mastery_level, i.easiness_factor, i.interval, i.repetitions,
+          i.tags, i.pinned, i.collection, i.template, i.private, i.mastery_level, i.easiness_factor, i.interval, i.repetitions,
           i.next_review_at, i.last_reviewed_at, i.embedding_status, i.embedding_error,
           i.embedding_model, i.version, i.deleted_at, i.created_at, i.updated_at
         FROM items i, target_item t
@@ -725,7 +746,7 @@ export function createScopedRepository(db: RecallDb, userId: string) {
       const tagLiteral = `{${target.tags.map((t) => `"${t.replace(/"/g, '')}"`).join(',')}}`;
       const fallbackRows = await db.execute(sql`
         SELECT
-          id, user_id, client_id, type, title, content, code_snippet, language, tags, private,
+          id, user_id, client_id, type, title, content, code_snippet, language, tags, pinned, collection, template, private,
           mastery_level, easiness_factor, interval, repetitions, next_review_at,
           last_reviewed_at, embedding_status, embedding_error, embedding_model,
           version, deleted_at, created_at, updated_at
@@ -851,7 +872,7 @@ export function createScopedRepository(db: RecallDb, userId: string) {
       )
       SELECT
         i.id, i.user_id, i.client_id, i.type, i.title, i.content, i.code_snippet, i.language,
-        i.tags, i.private, i.mastery_level, i.easiness_factor, i.interval, i.repetitions,
+        i.tags, i.pinned, i.collection, i.template, i.private, i.mastery_level, i.easiness_factor, i.interval, i.repetitions,
         i.next_review_at, i.last_reviewed_at, i.embedding_status, i.embedding_error,
         i.embedding_model, i.version, i.deleted_at, i.created_at, i.updated_at,
         c.rrf_score AS score,

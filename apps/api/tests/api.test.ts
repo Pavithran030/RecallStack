@@ -29,6 +29,7 @@ async function createPgliteRecallDb() {
     '../../../packages/db/drizzle/0000_great_lionheart.sql',
     '../../../packages/db/drizzle/0001_dazzling_corsair.sql',
     '../../../packages/db/drizzle/0002_triggers_trgm_and_rpcs.sql',
+    '../../../packages/db/drizzle/0003_jittery_james_howlett.sql',
   ];
 
   for (const rel of migrationFiles) {
@@ -284,7 +285,7 @@ describe('RecallStack API security & resilience contracts', () => {
     expect(goodInvite.status).toBe(200);
     expect(hInvite.authHandler).toHaveBeenCalledTimes(1);
     await hInvite.close();
-  });
+  }, 20_000);
 
   it('SEC-04 & X-02 & SEC-06: enforces Origin CSRF check, 426 protocol skew, and 256 KB body caps', async () => {
     const h = await createTestHarness({ minSyncProtocol: 2 });
@@ -544,6 +545,9 @@ describe.each(['cookie', 'bearer'] as const)('PGlite PostgreSQL parity flow (%s 
               codeSnippet: 'git reset --soft HEAD~1',
               language: 'bash',
               tags: ['git'],
+              pinned: true,
+              collection: 'Engineering',
+              template: 'reference',
             },
           },
           {

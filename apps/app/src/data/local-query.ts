@@ -1,4 +1,6 @@
 import {
+  countChecklistProgress,
+  formatRecallItemsMarkdown,
   isItemOverdue,
   type HeatmapDay,
   type RecallItem,
@@ -6,7 +8,25 @@ import {
   type TrackerStats,
 } from '@recallstack/shared';
 
-export type VaultFilter = 'all' | 'hint' | 'note' | 'overdue';
+export type VaultFilter = 'all' | 'pinned' | 'note' | 'hint' | 'checklist' | 'overdue';
+
+export interface CollectionSummary {
+  name: string;
+  count: number;
+}
+
+export function getCollectionSummaries(items: readonly RecallItem[]): CollectionSummary[] {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    if (item.deletedAt) continue;
+    const name = item.collection?.trim();
+    if (!name) continue;
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return Array.from(counts.entries())
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
 
 export function filterAndSearchItems(
   items: readonly RecallItem[],
@@ -14,21 +34,29 @@ export function filterAndSearchItems(
     query?: string;
     filter?: VaultFilter;
     tag?: string | null;
+    collection?: string | null;
   } = {},
 ): SearchResultItem[] {
   const q = opts.query?.trim().toLowerCase() ?? '';
   const filter = opts.filter ?? 'all';
   const tag = opts.tag?.trim().toLowerCase() || null;
+  const collection = opts.collection?.trim().toLowerCase() || null;
   const now = new Date();
 
   const results: SearchResultItem[] = [];
 
   for (const item of items) {
     if (item.deletedAt) continue;
+    if (filter === 'pinned' && !item.pinned) continue;
     if (filter === 'hint' && item.type !== 'hint') continue;
     if (filter === 'note' && item.type !== 'note') continue;
+    if (filter === 'checklist') {
+      const progress = countChecklistProgress(item.content);
+      if (progress.total === 0 && item.template !== 'checklist') continue;
+    }
     if (filter === 'overdue' && !isItemOverdue(item, now)) continue;
     if (tag && !item.tags.some((t) => t.toLowerCase() === tag)) continue;
+    if (collection && (item.collection ?? '').trim().toLowerCase() !== collection) continue;
 
     if (!q) {
       results.push({ ...item, score: 1, matchReason: 'local' });
@@ -39,16 +67,17 @@ export function filterAndSearchItems(
     const content = item.content.toLowerCase();
     const code = (item.codeSnippet ?? '').toLowerCase();
     const tags = item.tags.join(' ').toLowerCase();
+    const col = (item.collection ?? '').toLowerCase();
 
     let score = 0;
     if (title.includes(q)) score += 6;
-    if (tags.includes(q)) score += 4;
+    if (col.includes(q) || tags.includes(q)) score += 4;
     if (code.includes(q)) score += 3;
     if (content.includes(q)) score += 2;
 
     if (score === 0) {
       const tokens = q.split(/\s+/).filter(Boolean);
-      const haystack = `${title} ${tags} ${code} ${content}`;
+      const haystack = `${title} ${col} ${tags} ${code} ${content}`;
       const matched = tokens.filter((tok) => haystack.includes(tok));
       if (matched.length > 0) {
         score = matched.length / tokens.length;
@@ -59,13 +88,16 @@ export function filterAndSearchItems(
       results.push({
         ...item,
         score,
-        matchReason: tags.includes(q) ? 'tag' : 'local',
+        matchReason: tags.includes(q) || col.includes(q) ? 'tag' : 'local',
       });
     }
   }
 
   return results.sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
+    if (!q && Number(b.pinned) !== Number(a.pinned)) {
+      return Number(b.pinned) - Number(a.pinned);
+    }
     return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
   });
 }
@@ -194,28 +226,5 @@ export function computeLocalTrackerStats(
 }
 
 export function formatLocalMarkdownExport(items: readonly RecallItem[]): string {
-  const active = items.filter((i) => !i.deletedAt);
-  const header = [
-    '# RecallStack Vault Export',
-    `Exported at: ${new Date().toISOString()}`,
-    `Items: ${active.length}`,
-    '',
-  ].join('\n');
-
-  const sections = active.map((item) => {
-    const tagList = item.tags.length > 0 ? item.tags.map((t) => `#${t}`).join(' ') : '_untagged_';
-    const lines = [
-      `## ${item.title}`,
-      `- Type: ${item.type} | Mastery: ${item.masteryLevel} | Tags: ${tagList}`,
-      `- Updated: ${item.updatedAt}`,
-      '',
-      item.content,
-    ];
-    if (item.codeSnippet) {
-      lines.push('', `\`\`\`${item.language ?? ''}`, item.codeSnippet, '```');
-    }
-    return lines.join('\n');
-  });
-
-  return [header, ...sections].join('\n\n---\n\n');
+  return formatRecallItemsMarkdown(items);
 }

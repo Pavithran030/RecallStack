@@ -1,4 +1,5 @@
-import '@fontsource-variable/inter/index.css';
+import '@fontsource-variable/hanken-grotesk/index.css';
+import '@fontsource-variable/literata/index.css';
 import '@fontsource-variable/jetbrains-mono/index.css';
 import './theme/app.css';
 import { StrictMode } from 'react';

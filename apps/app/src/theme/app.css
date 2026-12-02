@@ -2,6 +2,42 @@
 
 :root {
   color-scheme: light dark;
+  --rs-rail-bg: #14362b;
+  --rs-rail-border: #0e271e;
+  --rs-rail-fg: #f4f7f4;
+  --rs-rail-muted: #b9cec2;
+  --rs-rail-hover: rgba(255, 255, 255, 0.09);
+  --rs-rail-active: rgba(255, 255, 255, 0.16);
+  --rs-rail-cta-bg: #f5f5f0;
+  --rs-rail-cta-fg: #14221b;
+  --rs-tint-sage: #e8eee9;
+  --rs-tint-sage-hover: #dce6de;
+  --rs-ochre-bg: #fff7eb;
+  --rs-ochre-border: #e9c896;
+  --rs-ochre-ink: #8a4206;
+  --rs-focus-ring: #14362b;
+  --rs-scroll-thumb: rgba(20, 54, 43, 0.24);
+  --rs-scroll-thumb-hover: rgba(20, 54, 43, 0.42);
+}
+
+html.dark,
+:root.dark {
+  --rs-rail-bg: #0d1a15;
+  --rs-rail-border: #20312a;
+  --rs-rail-fg: #eef3ef;
+  --rs-rail-muted: #9db1a5;
+  --rs-rail-hover: rgba(110, 231, 183, 0.08);
+  --rs-rail-active: rgba(110, 231, 183, 0.16);
+  --rs-rail-cta-bg: #6ee7b7;
+  --rs-rail-cta-fg: #081812;
+  --rs-tint-sage: rgba(110, 231, 183, 0.09);
+  --rs-tint-sage-hover: rgba(110, 231, 183, 0.16);
+  --rs-ochre-bg: rgba(251, 191, 36, 0.12);
+  --rs-ochre-border: rgba(251, 191, 36, 0.34);
+  --rs-ochre-ink: #fcd34d;
+  --rs-focus-ring: #6ee7b7;
+  --rs-scroll-thumb: rgba(176, 189, 181, 0.28);
+  --rs-scroll-thumb-hover: rgba(176, 189, 181, 0.45);
 }
 
 html,
@@ -13,15 +49,52 @@ body,
 }
 
 body {
-  font-family: 'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: 'Hanken Grotesk Variable', 'Hanken Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  caret-color: var(--rs-focus-ring);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
 
-code,
-pre,
-kbd,
-.font-mono {
+::selection {
+  background-color: var(--rs-tint-sage-hover);
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--rs-focus-ring);
+  outline-offset: 2px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--rs-scroll-thumb) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--rs-scroll-thumb);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--rs-scroll-thumb-hover);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.code-reference code,
+.code-reference pre,
+pre code {
   font-family: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 }
 

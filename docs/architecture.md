@@ -1,6 +1,6 @@
 # RecallStack Architecture
 
-RecallStack is an offline-first, cross-platform technical memory vault (Web PWA + Capacitor Android) backed by a serverless Hono API on Vercel and Neon Serverless Postgres.
+RecallStack is an offline-first, cross-platform note-taking, checklist, and spaced recall application (Web PWA + Capacitor Android) backed by a serverless Hono API on Vercel and Neon Serverless Postgres.
 
 ## System Topology
 
@@ -23,7 +23,7 @@ RecallStack is an offline-first, cross-platform technical memory vault (Web PWA 
 +-------------------------------------------------------------------------+
 | Neon Serverless Postgres (packages/db)                                  |
 |  +-- Auth tables + Rate Limits + Client Errors (pruned > 7 days)        |
-|  +-- Vault items (halfvec(768), weighted tsvector, version, tombstones) |
+|  +-- Notes/Cards table (halfvec(768), weighted tsvector, collections, pins, tombstones) |
 +-------------------------------------------------------------------------+
 ```
 

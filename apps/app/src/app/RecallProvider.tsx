@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { useColorScheme } from '@mui/material/styles';
 import {
+  toggleChecklistItemAt,
   uuidv7,
   type CreateItemInput,
   type LocalConflictRecord,
@@ -22,7 +23,12 @@ import {
   type UpdateItemInput,
 } from '@recallstack/shared';
 import { ApiClient, type AuthSessionUser } from '../data/api-client.js';
-import { computeLocalTrackerStats, formatLocalMarkdownExport } from '../data/local-query.js';
+import {
+  computeLocalTrackerStats,
+  formatLocalMarkdownExport,
+  getCollectionSummaries,
+  type CollectionSummary,
+} from '../data/local-query.js';
 import {
   LocalDowngradeError,
   openLocalStore,
@@ -52,6 +58,7 @@ interface RecallContextValue {
   schedulerKind: SchedulerKind;
   lastBackupAt: string | null;
   dueItems: RecallItem[];
+  collections: CollectionSummary[];
   trackerStats: TrackerStats;
   upgradeMinProtocol: number | null;
   recoveryError: string | null;
@@ -64,6 +71,8 @@ interface RecallContextValue {
   setSchedulerKind: (kind: SchedulerKind) => Promise<void>;
   createItem: (rawInput: string, overrides?: Partial<Omit<CreateItemInput, 'id'>>) => Promise<RecallItem>;
   updateItem: (id: string, patch: Omit<UpdateItemInput, 'expectedVersion'>) => Promise<RecallItem | null>;
+  togglePin: (id: string) => Promise<RecallItem | null>;
+  toggleChecklistTask: (id: string, taskIndex: number) => Promise<RecallItem | null>;
   deleteItem: (id: string) => Promise<void>;
   submitReview: (id: string, quality: ReviewQuality, now?: Date) => Promise<RecallItem | null>;
   resolveConflict: (itemId: string, choice: ConflictResolutionChoice) => Promise<void>;
@@ -302,6 +311,26 @@ export function RecallProvider({
     [reloadLocalSnapshot],
   );
 
+  const togglePin = useCallback(
+    async (id: string) => {
+      const target = items.find((i) => i.id === id && !i.deletedAt);
+      if (!target) return null;
+      return updateItem(id, { pinned: !target.pinned });
+    },
+    [items, updateItem],
+  );
+
+  const toggleChecklistTask = useCallback(
+    async (id: string, taskIndex: number) => {
+      const target = items.find((i) => i.id === id && !i.deletedAt);
+      if (!target) return null;
+      const nextContent = toggleChecklistItemAt(target.content, taskIndex);
+      if (nextContent === target.content) return target;
+      return updateItem(id, { content: nextContent });
+    },
+    [items, updateItem],
+  );
+
   const submitReview = useCallback(
     async (id: string, quality: ReviewQuality, now?: Date) => {
       const engine = engineRef.current;
@@ -473,6 +502,8 @@ export function RecallProvider({
     [items, reviewTimestamps],
   );
 
+  const collections = useMemo(() => getCollectionSummaries(items), [items]);
+
   const trackerStats = remoteStats ?? localStats;
 
   const value: RecallContextValue = {
@@ -484,6 +515,7 @@ export function RecallProvider({
     schedulerKind,
     lastBackupAt,
     dueItems,
+    collections,
     trackerStats,
     upgradeMinProtocol,
     recoveryError,
@@ -496,6 +528,8 @@ export function RecallProvider({
     setSchedulerKind,
     createItem,
     updateItem,
+    togglePin,
+    toggleChecklistTask,
     deleteItem,
     submitReview,
     resolveConflict,

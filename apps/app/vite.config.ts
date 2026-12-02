@@ -20,11 +20,12 @@ export default defineConfig({
       registerType: 'prompt',
       injectRegister: null,
       manifest: {
-        name: 'RecallStack — Technical Recall Vault',
+        name: 'RecallStack — Notes & Spaced Recall',
         short_name: 'RecallStack',
-        description: 'Offline-first spaced repetition vault for developer hints and technical notes.',
-        theme_color: '#00796B',
-        background_color: '#F7F8FA',
+        description:
+          'Offline-first notes, interactive checklists, notebooks, and spaced recall flashcards across reading, study, work, and daily life.',
+        theme_color: '#14362B',
+        background_color: '#F5F5F0',
         display: 'standalone',
         start_url: '/',
         icons: [

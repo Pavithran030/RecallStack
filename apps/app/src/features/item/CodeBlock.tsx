@@ -6,6 +6,9 @@ import Typography from '@mui/material/Typography';
 import CheckIcon from '@mui/icons-material/Check';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 
+/**
+ * Reference / code snippet surface; uses monospace exclusively inside .code-reference.
+ */
 export function CodeBlock({
   code,
   language,
@@ -21,17 +24,18 @@ export function CodeBlock({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Clipboard API may be blocked in unprivileged frames
+      // Clipboard API may be unavailable in test or non-secure frames
     }
   };
 
   return (
     <Box
+      className="code-reference"
       sx={{
-        borderRadius: 1.5,
+        borderRadius: 1,
         border: '1px solid',
         borderColor: 'divider',
-        bgcolor: 'action.hover',
+        bgcolor: 'var(--rs-tint-sage)',
         overflow: 'hidden',
       }}
     >
@@ -46,12 +50,12 @@ export function CodeBlock({
           borderColor: 'divider',
         }}
       >
-        <Typography variant="caption" color="text.secondary" className="font-mono">
-          {language?.trim() || 'snippet'}
+        <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+          {language?.trim() || 'Reference'}
         </Typography>
         <IconButton
           size="small"
-          aria-label={copied ? 'Copied snippet' : 'Copy snippet'}
+          aria-label={copied ? 'Copied reference' : 'Copy reference'}
           onClick={() => void handleCopy()}
         >
           {copied ? <CheckIcon fontSize="small" color="primary" /> : <ContentCopyIcon fontSize="small" />}
@@ -59,7 +63,6 @@ export function CodeBlock({
       </Stack>
       <Box
         component="pre"
-        className="font-mono"
         sx={{
           m: 0,
           p: 1.5,

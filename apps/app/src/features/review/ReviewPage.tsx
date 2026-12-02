@@ -10,10 +10,10 @@ import Typography from '@mui/material/Typography';
 import CheckCircleOutlinedIcon from '@mui/icons-material/CheckCircleOutlined';
 import CloseIcon from '@mui/icons-material/Close';
 import HelpOutlinedIcon from '@mui/icons-material/HelpOutlined';
-import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import { previewNextIntervals, type RecallItem, type ReviewQuality } from '@recallstack/shared';
 import { useRecall } from '../../app/RecallProvider.js';
+import { NoteMetaBadges } from '../editor/NoteMetaBadges.js';
 import { CodeBlock } from '../item/CodeBlock.js';
 import { MarkdownView } from '../item/MarkdownView.js';
 
@@ -31,7 +31,7 @@ export function ReviewPage({ onNavigate }: { onNavigate: (path: string) => void 
     fresh: 0,
   });
 
-  // Snapshot session queue on entry so rating doesn't unpredictably shift remaining card indexes
+  // Snapshot session queue on entry so rating doesn't shift remaining card indexes
   useEffect(() => {
     if (deckIds !== null) return;
     if (dueItems.length > 0) {
@@ -107,15 +107,15 @@ export function ReviewPage({ onNavigate }: { onNavigate: (path: string) => void 
             </IconButton>
           </Stack>
           <Typography color="text.secondary">
-            Zero items are due for spaced repetition right now.
+            Zero notes or study cards are due for spaced recall right now.
           </Typography>
-          <Stack direction="row" spacing={1.5} sx={{ flexWrap: 'wrap' }}>
+          <Stack direction="row" sx={{ gap: 1.5, flexWrap: 'wrap' }}>
             <Button variant="contained" onClick={() => onNavigate('/')}>
               Back to Today
             </Button>
             {items.length > 0 ? (
               <Button variant="outlined" onClick={() => setPracticeAll(true)}>
-                Practice Recent Items
+                Practice Recent Notes
               </Button>
             ) : null}
           </Stack>
@@ -133,12 +133,12 @@ export function ReviewPage({ onNavigate }: { onNavigate: (path: string) => void 
           <Typography color="text.secondary">
             Reviewed {doneTotal} item{doneTotal === 1 ? '' : 's'} using {schedulerKind.toUpperCase()} scheduling.
           </Typography>
-          <Stack direction="row" spacing={1.5} sx={{ flexWrap: 'wrap' }}>
-            <Chip color="success" label={`Fresh: ${results.fresh}`} />
-            <Chip color="warning" label={`Hard: ${results.hard}`} />
-            <Chip color="error" variant="outlined" label={`Forgot: ${results.forgot}`} />
+          <Stack direction="row" sx={{ gap: 1.5, flexWrap: 'wrap' }}>
+            <Chip color="success" label={`Remembered: ${results.fresh}`} className="tabular-nums" />
+            <Chip color="warning" label={`Hard: ${results.hard}`} className="tabular-nums" />
+            <Chip color="error" variant="outlined" label={`Again: ${results.forgot}`} className="tabular-nums" />
           </Stack>
-          <Stack direction="row" spacing={1.5}>
+          <Stack direction="row" sx={{ gap: 1.5 }}>
             <Button variant="contained" onClick={() => onNavigate('/')}>
               Done
             </Button>
@@ -154,11 +154,15 @@ export function ReviewPage({ onNavigate }: { onNavigate: (path: string) => void 
   const progressPct = totalCount > 0 ? Math.round((index / totalCount) * 100) : 0;
 
   return (
-    <Stack spacing={2.5} sx={{ maxWidth: 720, mx: 'auto' }}>
+    <Stack spacing={2.5} sx={{ maxWidth: 740, mx: 'auto' }}>
       <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
-        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-          <Typography variant="h2">Review</Typography>
-          <Chip size="small" label={`${Math.min(index + 1, totalCount)} of ${totalCount}`} />
+        <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25 }}>
+          <Typography variant="h2">Active Recall</Typography>
+          <Chip
+            size="small"
+            className="tabular-nums"
+            label={`${Math.min(index + 1, totalCount)} of ${totalCount}`}
+          />
           <Chip size="small" variant="outlined" label={schedulerKind.toUpperCase()} />
         </Stack>
         <IconButton aria-label="Exit review" onClick={() => onNavigate('/')}>
@@ -174,25 +178,22 @@ export function ReviewPage({ onNavigate }: { onNavigate: (path: string) => void 
       />
 
       {current ? (
-        <Paper sx={{ p: { xs: 2.5, sm: 3.5 } }}>
+        <Paper sx={{ p: { xs: 2.5, sm: 4 } }}>
           <Stack spacing={2.5}>
-            <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
-              <Chip
-                size="small"
-                color="primary"
-                variant="outlined"
-                label={current.type === 'hint' ? 'Hint' : 'Note'}
-              />
-              {current.private ? <LockOutlinedIcon fontSize="small" color="action" /> : null}
-              {current.tags.map((tag) => (
-                <Chip key={tag} size="small" label={`#${tag}`} />
-              ))}
-            </Stack>
+            <NoteMetaBadges item={current} />
 
             <Typography variant="h1">{current.title}</Typography>
 
+            {current.tags.length > 0 ? (
+              <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75 }}>
+                {current.tags.map((tag) => (
+                  <Chip key={tag} size="small" label={`#${tag}`} />
+                ))}
+              </Stack>
+            ) : null}
+
             {!revealed ? (
-              <Box sx={{ pt: 2 }}>
+              <Box sx={{ pt: 1.5 }}>
                 <Button
                   fullWidth
                   size="large"
@@ -201,7 +202,7 @@ export function ReviewPage({ onNavigate }: { onNavigate: (path: string) => void 
                   onClick={() => setRevealed(true)}
                   sx={{ minHeight: 52 }}
                 >
-                  Reveal Answer (Space)
+                  Show Answer (Space)
                 </Button>
               </Box>
             ) : (
@@ -211,7 +212,7 @@ export function ReviewPage({ onNavigate }: { onNavigate: (path: string) => void 
                   <CodeBlock code={current.codeSnippet} language={current.language} />
                 ) : null}
 
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ pt: 1 }}>
+                <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 1.5, pt: 1 }}>
                   <Button
                     fullWidth
                     size="large"
@@ -220,9 +221,10 @@ export function ReviewPage({ onNavigate }: { onNavigate: (path: string) => void 
                     startIcon={<CloseIcon />}
                     disabled={submitting}
                     onClick={() => void handleRate(1)}
+                    className="tabular-nums"
                     sx={{ minHeight: 48 }}
                   >
-                    Forgot (1) &middot; {intervals?.[1]}
+                    Again (1) &middot; {intervals?.[1]}
                   </Button>
                   <Button
                     fullWidth
@@ -232,6 +234,7 @@ export function ReviewPage({ onNavigate }: { onNavigate: (path: string) => void 
                     startIcon={<HelpOutlinedIcon />}
                     disabled={submitting}
                     onClick={() => void handleRate(3)}
+                    className="tabular-nums"
                     sx={{ minHeight: 48 }}
                   >
                     Hard (2) &middot; {intervals?.[3]}
@@ -244,9 +247,10 @@ export function ReviewPage({ onNavigate }: { onNavigate: (path: string) => void 
                     startIcon={<CheckCircleOutlinedIcon />}
                     disabled={submitting}
                     onClick={() => void handleRate(5)}
+                    className="tabular-nums"
                     sx={{ minHeight: 48 }}
                   >
-                    Fresh (3) &middot; {intervals?.[5]}
+                    Good (3) &middot; {intervals?.[5]}
                   </Button>
                 </Stack>
               </Stack>

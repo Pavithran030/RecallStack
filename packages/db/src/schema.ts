@@ -85,6 +85,11 @@ export const items = pgTable(
     codeSnippet: text('code_snippet'),
     language: text('language'),
     tags: text('tags').array().notNull().default(sql`'{}'::text[]`),
+    pinned: boolean('pinned').notNull().default(false),
+    collection: text('collection'),
+    template: text('template').$type<
+      'blank' | 'study-card' | 'book-highlight' | 'meeting-note' | 'checklist' | 'reference'
+    >(),
     private: boolean('private').notNull().default(false),
     masteryLevel: text('mastery_level')
       .$type<'new' | 'practicing' | 'relearning' | 'confident'>()
@@ -122,6 +127,9 @@ export const items = pgTable(
       .where(sql`${table.deletedAt} IS NULL`),
     index('items_user_updated_idx')
       .on(table.userId, table.updatedAt)
+      .where(sql`${table.deletedAt} IS NULL`),
+    index('items_user_pinned_idx')
+      .on(table.userId, table.pinned, table.updatedAt)
       .where(sql`${table.deletedAt} IS NULL`),
     index('items_tags_gin_idx').using('gin', table.tags),
     index('items_search_vector_gin_idx').using('gin', table.searchVector),

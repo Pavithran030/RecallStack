@@ -205,6 +205,9 @@ export class SyncEngine {
       language: payload.language ?? null,
       tags: payload.tags ?? [],
       private: Boolean(payload.private ?? false),
+      pinned: Boolean(payload.pinned ?? false),
+      collection: payload.collection ?? null,
+      template: payload.template ?? null,
       masteryLevel: 'new',
       easinessFactor: 2.5,
       interval: 0,
@@ -260,6 +263,9 @@ export class SyncEngine {
       language: patch.language !== undefined ? patch.language : existing.language,
       tags: patch.tags ?? existing.tags,
       private: patch.private ?? existing.private,
+      pinned: patch.pinned ?? existing.pinned,
+      collection: patch.collection !== undefined ? patch.collection : existing.collection,
+      template: patch.template !== undefined ? patch.template : existing.template,
       updatedAt: now,
       syncState: 'pending',
     };
@@ -406,6 +412,15 @@ export class SyncEngine {
             : (conflict.mine.language as string | null | undefined),
         tags: patchPayload.tags ?? (conflict.mine.tags as string[] | undefined) ?? [],
         private: patchPayload.private ?? Boolean(conflict.mine.private),
+        pinned: patchPayload.pinned ?? Boolean(conflict.mine.pinned),
+        collection:
+          patchPayload.collection !== undefined
+            ? patchPayload.collection
+            : (conflict.mine.collection as string | null | undefined),
+        template:
+          patchPayload.template !== undefined
+            ? patchPayload.template
+            : (conflict.mine.template as RecallItem['template'] | null | undefined),
       });
       return;
     }

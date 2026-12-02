@@ -6,9 +6,13 @@ declare module '@mui/material/styles' {
   }
 }
 
+export const DISPLAY_FONT = `'Literata Variable', 'Literata', Georgia, serif`;
+export const BODY_FONT = `'Hanken Grotesk Variable', 'Hanken Grotesk', system-ui, -apple-system, BlinkMacSystemFont, sans-serif`;
+export const MONO_FONT = `'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace`;
+
 /**
- * Minimal Material UI v9 light & dark theme (Inter + JetBrains Mono, calm teal accent, crisp outlines).
- * All components consume theme.vars.palette.* tokens exclusively; zero raw hex codes in UI files.
+ * Botanical Field Folio theme (light chalk sheet + deep pine workspace rail, pine-charcoal dark).
+ * Zero raw hex tokens live in feature components; surfaces reference theme.vars or --rs-* tokens.
  */
 export const appTheme = createTheme({
   cssVariables: {
@@ -20,79 +24,124 @@ export const appTheme = createTheme({
       palette: {
         mode: 'light',
         primary: {
-          main: '#00695C',
-          dark: '#004D40',
-          light: '#00796B',
+          main: '#14362B',
+          dark: '#0E271E',
+          light: '#1E4D3E',
           contrastText: '#FFFFFF',
         },
         secondary: {
-          main: '#37474F',
+          main: '#3F554B',
           contrastText: '#FFFFFF',
         },
         background: {
-          default: '#F7F8FA',
+          default: '#F5F5F0',
           paper: '#FFFFFF',
         },
         text: {
-          primary: '#12151C',
-          secondary: '#525C6A',
+          primary: '#14221B',
+          secondary: '#4F5D55',
         },
-        divider: '#E2E6EC',
+        divider: '#DFDFD6',
+        warning: {
+          main: '#B45309',
+          light: '#D97706',
+          dark: '#92400E',
+          contrastText: '#FFFFFF',
+        },
+        error: {
+          main: '#B91C1C',
+          light: '#EF4444',
+          dark: '#991B1B',
+          contrastText: '#FFFFFF',
+        },
+        success: {
+          main: '#15803D',
+          contrastText: '#FFFFFF',
+        },
+        info: {
+          main: '#1D4ED8',
+          contrastText: '#FFFFFF',
+        },
       },
     },
     dark: {
       palette: {
         mode: 'dark',
         primary: {
-          main: '#4DB6AC',
-          dark: '#26A69A',
-          light: '#80CBC4',
-          contrastText: '#081412',
+          main: '#6EE7B7',
+          dark: '#34D399',
+          light: '#A7F3D0',
+          contrastText: '#081812',
         },
         secondary: {
-          main: '#90A4AE',
-          contrastText: '#0F1115',
+          main: '#9AB0A3',
+          contrastText: '#0E1411',
         },
         background: {
-          default: '#0F1115',
-          paper: '#171A21',
+          default: '#111413',
+          paper: '#181C1A',
         },
         text: {
-          primary: '#F3F5F8',
-          secondary: '#A3ADBD',
+          primary: '#F2F4F0',
+          secondary: '#B0BDB5',
         },
-        divider: '#282E3A',
+        divider: '#2A332E',
+        warning: {
+          main: '#FBBF24',
+          light: '#FCD34D',
+          dark: '#F59E0B',
+          contrastText: '#141106',
+        },
         error: {
           main: '#F28B82',
           light: '#FAD2CF',
           dark: '#E57373',
           contrastText: '#12151C',
         },
-        warning: {
-          main: '#FFCC80',
-          contrastText: '#12151C',
+        success: {
+          main: '#6EE7B7',
+          contrastText: '#081812',
         },
         info: {
-          main: '#81D4FA',
-          contrastText: '#12151C',
-        },
-        success: {
-          main: '#81C784',
-          contrastText: '#12151C',
+          main: '#7DD3FC',
+          contrastText: '#0C1720',
         },
       },
     },
   },
   shape: {
-    borderRadius: 10,
+    borderRadius: 8,
   },
   typography: {
-    fontFamily: `'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif`,
-    h1: { fontSize: '1.625rem', fontWeight: 700, letterSpacing: '-0.02em' },
-    h2: { fontSize: '1.25rem', fontWeight: 600, letterSpacing: '-0.015em' },
-    h3: { fontSize: '1rem', fontWeight: 600 },
-    body1: { fontSize: '0.9375rem', lineHeight: 1.6 },
-    body2: { fontSize: '0.84375rem', lineHeight: 1.55 },
+    fontFamily: BODY_FONT,
+    h1: {
+      fontFamily: DISPLAY_FONT,
+      fontSize: '1.875rem',
+      fontWeight: 600,
+      lineHeight: 1.18,
+      letterSpacing: '-0.02em',
+    },
+    h2: {
+      fontFamily: DISPLAY_FONT,
+      fontSize: '1.25rem',
+      fontWeight: 600,
+      lineHeight: 1.28,
+      letterSpacing: '-0.015em',
+    },
+    h3: {
+      fontFamily: BODY_FONT,
+      fontSize: '0.9875rem',
+      fontWeight: 600,
+      lineHeight: 1.35,
+    },
+    body1: {
+      fontSize: '0.9375rem',
+      lineHeight: 1.62,
+    },
+    body2: {
+      fontSize: '0.84375rem',
+      lineHeight: 1.55,
+    },
   },
   components: {
     MuiPaper: {
@@ -115,6 +164,15 @@ export const appTheme = createTheme({
         },
       },
     },
+    MuiToggleButton: {
+      styleOverrides: {
+        root: {
+          textTransform: 'none',
+          fontWeight: 600,
+          minHeight: 38,
+        },
+      },
+    },
     MuiIconButton: {
       styleOverrides: {
         root: {
@@ -126,6 +184,8 @@ export const appTheme = createTheme({
       styleOverrides: {
         root: {
           fontWeight: 500,
+          borderRadius: 6,
+          transition: 'border-color 120ms ease-out, box-shadow 120ms ease-out',
         },
       },
     },

@@ -1,7 +1,6 @@
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
-import Grid from '@mui/material/Grid';
 import List from '@mui/material/List';
 import ListItem from '@mui/material/ListItem';
 import ListItemButton from '@mui/material/ListItemButton';
@@ -28,59 +27,76 @@ export function ProgressPage({ onNavigate }: { onNavigate: (path: string) => voi
 
   return (
     <Stack spacing={3}>
-      <Box>
+      <Box sx={{ pb: 1.25, borderBottom: '1px solid', borderColor: 'divider' }}>
         <Typography variant="h1">Progress</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          Consistency, retention mastery, and overdue technical items.
+          Consistency, retention maturity, and overdue notes across every collection.
         </Typography>
       </Box>
 
-      {/* Streak & Due KPIs */}
-      <Grid container spacing={2}>
-        <Grid size={{ xs: 12, sm: 4 }}>
-          <Paper sx={{ p: 2.5 }}>
+      {/* Single ruled ledger strip instead of separate metric boxes */}
+      <Paper sx={{ overflow: 'hidden' }}>
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' },
+          }}
+        >
+          <Box
+            sx={{
+              p: 2.5,
+              borderBottom: { xs: '1px solid', sm: 'none' },
+              borderRight: { sm: '1px solid' },
+              borderColor: 'divider',
+            }}
+          >
             <Typography variant="caption" color="text.secondary">
               Current Streak
             </Typography>
-            <Typography variant="h1" sx={{ mt: 0.5 }}>
+            <Typography variant="h1" className="tabular-nums" sx={{ mt: 0.5 }}>
               {trackerStats.currentStreak}d
             </Typography>
-          </Paper>
-        </Grid>
-        <Grid size={{ xs: 12, sm: 4 }}>
-          <Paper sx={{ p: 2.5 }}>
+          </Box>
+
+          <Box
+            sx={{
+              p: 2.5,
+              borderBottom: { xs: '1px solid', sm: 'none' },
+              borderRight: { sm: '1px solid' },
+              borderColor: 'divider',
+            }}
+          >
             <Typography variant="caption" color="text.secondary">
               Longest Streak
             </Typography>
-            <Typography variant="h1" sx={{ mt: 0.5 }}>
+            <Typography variant="h1" className="tabular-nums" sx={{ mt: 0.5 }}>
               {trackerStats.longestStreak}d
             </Typography>
-          </Paper>
-        </Grid>
-        <Grid size={{ xs: 12, sm: 4 }}>
-          <Paper sx={{ p: 2.5 }}>
+          </Box>
+
+          <Box sx={{ p: 2.5 }}>
             <Typography variant="caption" color="text.secondary">
-              Due Today / 12w Reviews
+              Due Today / 12-Week Reviews
             </Typography>
-            <Typography variant="h1" sx={{ mt: 0.5 }}>
+            <Typography variant="h1" className="tabular-nums" sx={{ mt: 0.5 }}>
               {trackerStats.dueTodayCount} / {trackerStats.totalReviews}
             </Typography>
-          </Paper>
-        </Grid>
-      </Grid>
+          </Box>
+        </Box>
+      </Paper>
 
-      {/* Activity Heatmap */}
       <Paper sx={{ p: 2.5 }}>
         <Stack spacing={1.5}>
-          <Typography variant="h3">12-Week Activity</Typography>
+          <Typography variant="h2">12-Week Activity</Typography>
           <HeatmapSvg days={trackerStats.heatmap} />
         </Stack>
       </Paper>
 
-      {/* Mastery Breakdown */}
       <Paper sx={{ p: 2.5 }}>
         <Stack spacing={2}>
-          <Typography variant="h3">Mastery Breakdown ({mastery.total} items)</Typography>
+          <Typography variant="h2" className="tabular-nums">
+            Mastery Breakdown ({mastery.total} items)
+          </Typography>
 
           <Box
             sx={{
@@ -88,7 +104,7 @@ export function ProgressPage({ onNavigate }: { onNavigate: (path: string) => voi
               height: 12,
               borderRadius: 6,
               overflow: 'hidden',
-              bgcolor: 'action.hover',
+              bgcolor: 'var(--rs-tint-sage)',
             }}
             role="img"
             aria-label={`Mastery distribution: ${mastery.confident} confident, ${mastery.practicing} practicing, ${mastery.relearning} relearning, ${mastery.new} new`}
@@ -106,11 +122,15 @@ export function ProgressPage({ onNavigate }: { onNavigate: (path: string) => voi
             )}
           </Box>
 
-          <Stack direction="row" spacing={2} sx={{ flexWrap: 'wrap' }}>
+          <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 2 }}>
             {segments.map((seg) => (
-              <Stack key={seg.key} direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+              <Stack
+                key={seg.key}
+                direction="row"
+                sx={{ alignItems: 'center', gap: 0.75 }}
+              >
                 <Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: seg.color }} />
-                <Typography variant="body2" color="text.secondary">
+                <Typography variant="body2" color="text.secondary" className="tabular-nums">
                   {seg.label}: <strong>{seg.count}</strong>
                 </Typography>
               </Stack>
@@ -119,7 +139,6 @@ export function ProgressPage({ onNavigate }: { onNavigate: (path: string) => voi
         </Stack>
       </Paper>
 
-      {/* Overdue Queue (> 14 days overdue) */}
       <Paper sx={{ overflow: 'hidden' }}>
         <Stack
           direction="row"
@@ -156,7 +175,11 @@ export function ProgressPage({ onNavigate }: { onNavigate: (path: string) => voi
                 >
                   <ListItemText
                     primary={item.title}
-                    secondary={`Overdue by ${daysOverdue(item.nextReviewAt)} days`}
+                    secondary={
+                      item.collection
+                        ? `${item.collection} · Overdue by ${daysOverdue(item.nextReviewAt)} days`
+                        : `Overdue by ${daysOverdue(item.nextReviewAt)} days`
+                    }
                   />
                   <Chip size="small" label={item.masteryLevel} />
                 </ListItemButton>
