@@ -161,6 +161,7 @@ export function QuickCaptureDialog({
             maxRows={11}
             fullWidth
             label="Note content"
+            slotProps={{ inputLabel: { shrink: true } }}
             placeholder={
               EDITOR_TEMPLATES.find((t) => t.id === template)?.placeholder ??
               EDITOR_TEMPLATES[0]!.placeholder
@@ -215,7 +216,15 @@ export function QuickCaptureDialog({
               onChange={(_, val) => setCollection(typeof val === 'string' ? val : '')}
               sx={{ minWidth: { sm: 210 } }}
               renderInput={(params) => (
-                <TextField {...params} label="Collection" placeholder="Reading, Kitchen, Work..." />
+                <TextField
+                  {...params}
+                  label="Collection"
+                  placeholder="Reading, Kitchen, Work..."
+                  slotProps={{
+                    ...params.slotProps,
+                    inputLabel: { ...params.slotProps?.inputLabel, shrink: true },
+                  }}
+                />
               )}
             />
 

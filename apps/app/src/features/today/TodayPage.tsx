@@ -184,6 +184,7 @@ export function TodayPage({ onNavigate }: { onNavigate: (path: string) => void }
                   maxRows={9}
                   fullWidth
                   label="Quick note"
+                  slotProps={{ inputLabel: { shrink: true } }}
                   placeholder={
                     EDITOR_TEMPLATES.find((t) => t.id === template)?.placeholder ??
                     EDITOR_TEMPLATES[0]!.placeholder
@@ -244,7 +245,15 @@ export function TodayPage({ onNavigate }: { onNavigate: (path: string) => void }
                       onChange={(_, val) => setCollection(typeof val === 'string' ? val : '')}
                       sx={{ minWidth: { sm: 185 } }}
                       renderInput={(params) => (
-                        <TextField {...params} label="Collection" placeholder="Reading, Kitchen..." />
+                        <TextField
+                          {...params}
+                          label="Collection"
+                          placeholder="Reading, Kitchen..."
+                          slotProps={{
+                            ...params.slotProps,
+                            inputLabel: { ...params.slotProps?.inputLabel, shrink: true },
+                          }}
+                        />
                       )}
                     />
 

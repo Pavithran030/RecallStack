@@ -13,21 +13,18 @@ import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import DownloadIcon from '@mui/icons-material/Download';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import type { LocalConflictRecord } from '@recallstack/shared';
-import type { ConflictResolutionChoice } from '../data/sync/engine.js';
+import type { UpdateItemInput } from '@recallstack/shared';
 import type { PlatformCapabilities } from '../platform/types.js';
+import type { OnlineConflictChoice, OnlineConflictState } from './RecallProvider.js';
 
 export function UpgradeRequiredScreen({
   platform,
   minProtocol,
-  onExportRescue,
 }: {
   platform: PlatformCapabilities;
   minProtocol: number;
-  onExportRescue: () => Promise<void>;
 }) {
   return (
     <Container maxWidth="sm" sx={{ py: 8 }}>
@@ -38,7 +35,7 @@ export function UpgradeRequiredScreen({
             <Typography variant="h1">App Update Required</Typography>
           </Stack>
           <Typography color="text.secondary">
-            The RecallStack server requires Sync Protocol v{minProtocol} (this app runs v{platform.syncProtocol}). Your local vault data remains safe on this device.
+            The RecallStack backend requires API Protocol v{minProtocol} (this app runs v{platform.syncProtocol}). Your cloud notes remain safely stored in your online account.
           </Typography>
           <Stack direction="row" spacing={1.5} sx={{ flexWrap: 'wrap' }}>
             {platform.isNative ? (
@@ -48,7 +45,7 @@ export function UpgradeRequiredScreen({
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Download Latest APK
+                Download Latest Verified APK
               </Button>
             ) : (
               <Button
@@ -56,112 +53,37 @@ export function UpgradeRequiredScreen({
                 startIcon={<RefreshIcon />}
                 onClick={() => window.location.reload()}
               >
-                Refresh App
-              </Button>
-            )}
-            <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void onExportRescue()}>
-              Export Local Backup
-            </Button>
-          </Stack>
-        </Stack>
-      </Paper>
-    </Container>
-  );
-}
-
-export function LocalRecoveryScreen({
-  message,
-  onExportRescue,
-  onResetCache,
-}: {
-  message: string;
-  onExportRescue?: () => Promise<void>;
-  onResetCache: () => Promise<void>;
-}) {
-  const [confirmReset, setConfirmReset] = useState(false);
-
-  return (
-    <Container maxWidth="sm" sx={{ py: 8 }}>
-      <Paper sx={{ p: 4 }}>
-        <Stack spacing={2.5}>
-          <Typography variant="h1">Local Vault Needs Attention</Typography>
-          <Alert severity="warning">{message}</Alert>
-          <Stack direction="row" spacing={1.5} sx={{ flexWrap: 'wrap' }}>
-            <Button variant="contained" startIcon={<RefreshIcon />} onClick={() => window.location.reload()}>
-              Reload Page
-            </Button>
-            {onExportRescue ? (
-              <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void onExportRescue()}>
-                Download JSON Backup
-              </Button>
-            ) : null}
-            {!confirmReset ? (
-              <Button color="error" variant="text" onClick={() => setConfirmReset(true)}>
-                Reset Local Cache
-              </Button>
-            ) : (
-              <Button color="error" variant="contained" onClick={() => void onResetCache()}>
-                Confirm Wipe Local Cache
+                Refresh Web App
               </Button>
             )}
           </Stack>
         </Stack>
       </Paper>
     </Container>
-  );
-}
-
-export function ConfirmPendingSignOutDialog({
-  open,
-  pendingCount,
-  onCancel,
-  onConfirm,
-}: {
-  open: boolean;
-  pendingCount: number;
-  onCancel: () => void;
-  onConfirm: () => Promise<void>;
-}) {
-  return (
-    <Dialog open={open} onClose={onCancel} maxWidth="xs" fullWidth>
-      <DialogTitle>Unsynced Changes Remaining</DialogTitle>
-      <DialogContent>
-        <Typography variant="body2" color="text.secondary">
-          You have {pendingCount} offline change{pendingCount === 1 ? '' : 's'} not yet uploaded to the cloud. Signing out now will erase local data on this device.
-        </Typography>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onCancel}>Keep Working</Button>
-        <Button color="error" variant="contained" onClick={() => void onConfirm()}>
-          Sign Out &amp; Discard
-        </Button>
-      </DialogActions>
-    </Dialog>
   );
 }
 
 export function ConflictResolverDialog({
   open,
-  conflicts,
+  conflict,
   onClose,
   onResolve,
 }: {
   open: boolean;
-  conflicts: readonly LocalConflictRecord[];
+  conflict: OnlineConflictState | null;
   onClose: () => void;
-  onResolve: (itemId: string, choice: ConflictResolutionChoice) => Promise<void>;
+  onResolve: (choice: OnlineConflictChoice) => Promise<void>;
 }) {
-  const active = conflicts[0];
   const [customTitle, setCustomTitle] = useState('');
   const [customContent, setCustomContent] = useState('');
   const [editingCustom, setEditingCustom] = useState(false);
 
-  if (!active) {
+  if (!conflict) {
     return null;
   }
 
-  const mineTitle = String(active.mine.title ?? active.server.title);
-  const mineContent = String(active.mine.content ?? active.server.content);
+  const mineTitle = String(conflict.minePatch.title ?? conflict.server.title);
+  const mineContent = String(conflict.minePatch.content ?? conflict.server.content);
 
   const startCustomEdit = () => {
     setCustomTitle(mineTitle);
@@ -171,16 +93,16 @@ export function ConflictResolverDialog({
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>Resolve Sync Conflict ({conflicts.length} remaining)</DialogTitle>
+      <DialogTitle>Resolve Concurrent Edit Conflict</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2.5}>
-          {active.serverDeleted ? (
+          {conflict.server.deletedAt ? (
             <Alert severity="warning">
-              This item was deleted on another device while you edited it offline.
+              This note was deleted on another active session while you were editing it.
             </Alert>
           ) : (
             <Typography variant="body2" color="text.secondary">
-              Both this device and the cloud updated the same fields while offline. Choose which version to keep or merge manually.
+              Another browser or Android session saved a newer revision (v{conflict.server.version}) while you edited this note. Choose which version to keep in the live database.
             </Typography>
           )}
 
@@ -193,8 +115,8 @@ export function ConflictResolverDialog({
           >
             <Paper sx={{ p: 2 }}>
               <Stack spacing={1}>
-                <Chip label="This Device (Mine)" color="primary" size="small" sx={{ alignSelf: 'flex-start' }} />
-                <Typography variant="h3">{mineTitle || '(Deleted on this device)'}</Typography>
+                <Chip label="Your Current Edit" color="primary" size="small" sx={{ alignSelf: 'flex-start' }} />
+                <Typography variant="h3">{mineTitle}</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap' }}>
                   {mineContent}
                 </Typography>
@@ -203,12 +125,12 @@ export function ConflictResolverDialog({
 
             <Paper sx={{ p: 2 }}>
               <Stack spacing={1}>
-                <Chip label={`Cloud (v${active.server.version})`} size="small" sx={{ alignSelf: 'flex-start' }} />
+                <Chip label={`Latest Server (v${conflict.server.version})`} size="small" sx={{ alignSelf: 'flex-start' }} />
                 <Typography variant="h3">
-                  {active.serverDeleted ? '(Deleted in Cloud)' : active.server.title}
+                  {conflict.server.deletedAt ? '(Deleted on Server)' : conflict.server.title}
                 </Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap' }}>
-                  {active.serverDeleted ? 'Item has a server deletion tombstone.' : active.server.content}
+                  {conflict.server.deletedAt ? 'This note was removed in another session.' : conflict.server.content}
                 </Typography>
               </Stack>
             </Paper>
@@ -240,17 +162,19 @@ export function ConflictResolverDialog({
         </Stack>
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1, p: 2 }}>
-        <Button onClick={onClose}>Decide Later</Button>
+        <Button onClick={onClose}>Cancel</Button>
         {!editingCustom ? (
           <Button onClick={startCustomEdit}>Merge Manually</Button>
         ) : (
           <Button
             variant="contained"
             onClick={async () => {
-              await onResolve(active.itemId, {
-                action: 'merge',
-                patch: { title: customTitle, content: customContent },
-              });
+              const patch: Partial<Omit<UpdateItemInput, 'expectedVersion'>> = {
+                ...conflict.minePatch,
+                title: customTitle,
+                content: customContent,
+              };
+              await onResolve({ action: 'merge', patch });
               setEditingCustom(false);
             }}
           >
@@ -261,20 +185,22 @@ export function ConflictResolverDialog({
           variant="outlined"
           onClick={async () => {
             setEditingCustom(false);
-            await onResolve(active.itemId, { action: 'keep_server' });
+            await onResolve({ action: 'keep_server' });
           }}
         >
-          Keep Cloud
+          Use Latest Cloud Version
         </Button>
-        <Button
-          variant="contained"
-          onClick={async () => {
-            setEditingCustom(false);
-            await onResolve(active.itemId, { action: 'keep_mine' });
-          }}
-        >
-          {active.serverDeleted ? 'Restore My Edit' : 'Keep Mine'}
-        </Button>
+        {!conflict.server.deletedAt ? (
+          <Button
+            variant="contained"
+            onClick={async () => {
+              setEditingCustom(false);
+              await onResolve({ action: 'keep_mine' });
+            }}
+          >
+            Overwrite with My Edit
+          </Button>
+        ) : null}
       </DialogActions>
     </Dialog>
   );

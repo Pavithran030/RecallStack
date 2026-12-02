@@ -9,7 +9,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import type { RecallItem } from '@recallstack/shared';
 import { useRecall } from '../../app/RecallProvider.js';
-import { getLocalRelatedItems } from '../../data/local-query.js';
+import { getInMemoryRelatedItems } from '../../data/item-query.js';
 import { usePlatform } from '../../platform/index.js';
 
 export function RelatedSidebar({
@@ -21,14 +21,14 @@ export function RelatedSidebar({
 }) {
   const { items, user, api } = useRecall();
   const platform = usePlatform();
-  const localRelated = getLocalRelatedItems(items, item.id, 5);
+  const fallbackRelated = getInMemoryRelatedItems(items, item.id, 5);
   const [remoteRelated, setRemoteRelated] = useState<RecallItem[] | null>(null);
 
   useEffect(() => {
     let active = true;
     setRemoteRelated(null);
 
-    if (!user || item.private || item.syncState === 'pending') {
+    if (!user || item.private) {
       return;
     }
 
@@ -45,9 +45,9 @@ export function RelatedSidebar({
     return () => {
       active = false;
     };
-  }, [api, item.id, item.private, item.syncState, platform, user]);
+  }, [api, item.id, item.private, platform, user]);
 
-  const related = remoteRelated ?? localRelated;
+  const related = remoteRelated ?? fallbackRelated;
 
   return (
     <Box
@@ -64,7 +64,7 @@ export function RelatedSidebar({
         {related.length === 0 ? (
           <Typography variant="body2" color="text.secondary">
             {item.private
-              ? 'Private notes stay local and excluded from cloud similarity links.'
+              ? 'Private notes stay excluded from AI semantic similarity links.'
               : 'Add a collection or shared #tags to link connected notes together.'}
           </Typography>
         ) : (

@@ -96,13 +96,18 @@ Comma-separated origins permitted by Better Auth, CORS, and the CSRF `Origin` ch
 ---
 
 ### Step 7: Set `VITE_API_BASE_URL`
-Read at frontend build time by [apps/app/src/lib/api-client.ts](./apps/app/src/lib/api-client.ts):
+Read at frontend build time by [apps/app/src/data/api-client.ts](./apps/app/src/data/api-client.ts):
 
 - **Local dev & Vercel Web deployment**: Leave empty (`VITE_API_BASE_URL=`) so requests use same-origin `/api/*` (proxied to `:8787` locally via [vite.config.ts](./apps/app/vite.config.ts) and handled by [vercel.json](./vercel.json) on Vercel).
 - **Android APK CI builds** *(set in GitHub Repo → Settings → Variables → Actions)*:
   ```env
   VITE_API_BASE_URL=https://your-project.vercel.app
   ```
+  *(RecallStack does not store any device-local note database. Both Web and Android APK connect strictly to your live Neon Postgres backend, so signing in with the same email accesses the exact same cloud library across devices.)*
+
+### Step 8: Public Email Signup & Verified APK App Links
+- **Open Email Signup (`ALLOW_PUBLIC_SIGNUP`)**: Defaults to enabled when `INVITE_CODE` is unset so Web and Android APK users can register fresh email accounts with Terms & Privacy consent. Set `ALLOW_PUBLIC_SIGNUP=false` (optionally with `INVITE_CODE`) if you ever want an invite-only private instance.
+- **Verified Digital Asset Links (`ANDROID_SHA256_FINGERPRINT`)**: Set to the SHA-256 certificate digest of your Android release keystore (`AA:BB:CC:...`) so `https://your-project.vercel.app/.well-known/assetlinks.json` publishes verified App Links metadata for `dev.recallstack.app`.
 
 ---
 
@@ -170,11 +175,16 @@ Configured in [vercel.json](./vercel.json) (`apps/app/dist` static output + `/ap
    - Leave `VITE_API_BASE_URL` unset on Vercel.
 3. Deploy and verify readiness at `https://<your-vercel-domain>/api/health`.
 
-### 3. Android APK → **GitHub Actions CI**
-Configured in [.github/workflows/android-build.yml](./.github/workflows/android-build.yml):
+### 3. Verified & Signed Android APK → **GitHub Actions CI**
+Configured in [.github/workflows/android-build.yml](./.github/workflows/android-build.yml) and [.github/workflows/android-release.yml](./.github/workflows/android-release.yml):
 
 1. Push the repository to GitHub (`main` branch).
-2. In GitHub **Settings → Secrets and variables → Actions → Variables**, set:
-   - `VITE_API_BASE_URL` = `https://<your-vercel-domain>` *(without trailing slash)*.
-3. Trigger or inspect the **Android Build (CI)** workflow to download `app-debug.apk`, R8-minified `app-release.apk`, and `mapping.txt` artifacts.
-4. Before publishing to Google Play, update `signingConfigs` in [apps/app/android/app/build.gradle](./apps/app/android/app/build.gradle) to sign `release` builds with your upload keystore stored in GitHub Encrypted Secrets instead of `signingConfigs.debug`.
+2. In GitHub **Settings → Secrets and variables → Actions**:
+   - **Variable** `VITE_API_BASE_URL` = `https://<your-vercel-domain>` *(must be `https://`, without trailing slash)*.
+   - **Secrets** (recommended for verified trusted APK releases & upgrades):
+     - `ANDROID_KEYSTORE_BASE64`: base64 of your persistent `.keystore` (`[Convert]::ToBase64String([IO.File]::ReadAllBytes("recallstack-release.keystore"))`)
+     - `ANDROID_KEYSTORE_PASSWORD`
+     - `ANDROID_KEY_ALIAS`
+     - `ANDROID_KEY_PASSWORD`
+3. Trigger or tag a release (`v*`) to publish `recallstack-release.apk`, SHA-256 checksum `recallstack-release.apk.sha256`, and verify APK certificates (`apksigner verify`).
+4. Copy the SHA-256 certificate digest printed by `apksigner` / `keytool -list -v` into Vercel's `ANDROID_SHA256_FINGERPRINT` variable so `/.well-known/assetlinks.json` serves your verified certificate. For zero-warning Android Play Protect distribution outside developer testing, enroll your signing key / upload AAB via Google Play Console.

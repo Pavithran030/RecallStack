@@ -5,6 +5,7 @@ import './theme/app.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
+import { getApiBaseUrl } from './data/api-client.js';
 import { createPlatform } from './platform/index.js';
 
 async function bootstrap() {
@@ -12,7 +13,9 @@ async function bootstrap() {
 
   if (typeof window !== 'undefined') {
     window.addEventListener('error', (event) => {
-      void fetch('/api/log', {
+      const base = getApiBaseUrl(platform.isNative);
+      if (platform.isNative && !base) return;
+      void fetch(`${base}/api/log`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

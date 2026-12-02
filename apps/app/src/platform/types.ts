@@ -1,14 +1,5 @@
 export type PlatformKind = 'web' | 'android' | 'ios';
 
-export type SqlParam = string | number | boolean | null;
-
-export interface SqlDriver {
-  query(sql: string, params?: readonly SqlParam[]): Promise<Record<string, unknown>[]>;
-  run(sql: string, params?: readonly SqlParam[]): Promise<void>;
-  transaction<T>(fn: (tx: SqlDriver) => Promise<T>): Promise<T>;
-  close?(): Promise<void>;
-}
-
 export type AuthStrategy =
   | {
       mode: 'cookie';
@@ -43,8 +34,6 @@ export interface PlatformCapabilities {
   readonly syncProtocol: number;
   readonly webViewWarning: string | null;
   readonly auth: AuthStrategy;
-  readonly openSqlDb?: () => Promise<SqlDriver>;
-  readonly storagePersist?: () => Promise<boolean>;
   fileExport(filename: string, content: string, mimeType: string): Promise<void>;
   readonly biometrics: BiometricCapability | null;
   readonly privacyScreen: PrivacyScreenCapability | null;

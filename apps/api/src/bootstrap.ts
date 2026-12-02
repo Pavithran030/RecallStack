@@ -27,6 +27,8 @@ export function createProductionApp(waitUntil: (promise: Promise<unknown>) => vo
     inviteCode: env.inviteCode,
     minSyncProtocol: env.minSyncProtocol,
     dailyEmbeddingLimit: env.dailyEmbeddingLimit,
+    androidPackageName: env.androidPackageName,
+    androidSha256Fingerprints: env.androidSha256Fingerprints,
     waitUntil,
     authHandler: (req) => auth.handler(req),
     getSession: async (headers) => {

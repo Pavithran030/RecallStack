@@ -23,7 +23,7 @@ export default defineConfig({
         name: 'RecallStack — Notes & Spaced Recall',
         short_name: 'RecallStack',
         description:
-          'Offline-first notes, interactive checklists, notebooks, and spaced recall flashcards across reading, study, work, and daily life.',
+          'Cloud-synced notes, interactive checklists, notebooks, and spaced recall flashcards linked live to your email account.',
         theme_color: '#14362B',
         background_color: '#F5F5F0',
         display: 'standalone',
@@ -43,9 +43,9 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        globIgnores: ['**/sqlite3*', '**/android-*.js'],
+        globIgnores: ['**/android-*.js'],
       },
     }),
   ],

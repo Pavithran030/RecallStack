@@ -102,7 +102,7 @@ export function filterAndSearchItems(
   });
 }
 
-export function getLocalRelatedItems(
+export function getInMemoryRelatedItems(
   items: readonly RecallItem[],
   targetId: string,
   limit: number = 5,
@@ -138,11 +138,10 @@ export function getLocalRelatedItems(
 }
 
 /**
- * Compute offline/instant Progress statistics strictly from local items and recent review dates.
+ * Derive fallback Progress metrics directly from the loaded live-DB account items while server stats refresh.
  */
-export function computeLocalTrackerStats(
+export function computeTrackerStatsFallback(
   items: readonly RecallItem[],
-  reviewTimestamps: readonly string[] = [],
   now: Date = new Date(),
 ): TrackerStats {
   const active = items.filter((i) => !i.deletedAt);
@@ -170,20 +169,14 @@ export function computeLocalTrackerStats(
 
   overdueItems.sort((a, b) => Date.parse(a.nextReviewAt) - Date.parse(b.nextReviewAt));
 
-  // Build 84-day (12-week) heatmap anchored in local date keys
   const dayCounts = new Map<string, number>();
-  const addReviewDate = (iso: string | null | undefined) => {
-    if (!iso) return;
-    const ms = Date.parse(iso);
-    if (Number.isNaN(ms)) return;
-    const key = new Date(ms).toISOString().slice(0, 10);
-    dayCounts.set(key, (dayCounts.get(key) ?? 0) + 1);
-  };
-
-  if (reviewTimestamps.length > 0) {
-    for (const ts of reviewTimestamps) addReviewDate(ts);
-  } else {
-    for (const item of active) addReviewDate(item.lastReviewedAt);
+  for (const item of active) {
+    if (!item.lastReviewedAt) continue;
+    const ms = Date.parse(item.lastReviewedAt);
+    if (!Number.isNaN(ms)) {
+      const key = new Date(ms).toISOString().slice(0, 10);
+      dayCounts.set(key, (dayCounts.get(key) ?? 0) + 1);
+    }
   }
 
   const heatmap: HeatmapDay[] = [];
@@ -202,29 +195,29 @@ export function computeLocalTrackerStats(
   }
 
   let longestStreak = 0;
-  let run = 0;
+  let running = 0;
   let totalReviews = 0;
   for (const day of heatmap) {
     totalReviews += day.count;
     if (day.count > 0) {
-      run += 1;
-      if (run > longestStreak) longestStreak = run;
+      running += 1;
+      if (running > longestStreak) longestStreak = running;
     } else {
-      run = 0;
+      running = 0;
     }
   }
 
   return {
     currentStreak,
-    longestStreak: Math.max(longestStreak, currentStreak),
+    longestStreak,
     dueTodayCount,
     totalReviews,
     mastery,
     heatmap,
-    overdueItems: overdueItems.slice(0, 25),
+    overdueItems: overdueItems.slice(0, 20),
   };
 }
 
-export function formatLocalMarkdownExport(items: readonly RecallItem[]): string {
-  return formatRecallItemsMarkdown(items);
+export function formatMarkdownArchive(items: readonly RecallItem[]): string {
+  return formatRecallItemsMarkdown(items.filter((i) => !i.deletedAt));
 }

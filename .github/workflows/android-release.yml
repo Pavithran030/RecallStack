@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build-android:
-    name: Build & Publish Android APK
+    name: Build & Publish Verified Android APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +33,17 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Verify live HTTPS backend URL configuration
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || '' }}
+        run: |
+          if [ -z "${VITE_API_BASE_URL}" ]; then
+            echo "::warning::Repository variable VITE_API_BASE_URL is empty. Users will be prompted to enter their HTTPS backend URL on first launch."
+          elif [[ "${VITE_API_BASE_URL}" != https://* ]]; then
+            echo "::error::VITE_API_BASE_URL must use https:// for verified release APKs."
+            exit 1
+          fi
+
       - name: Build Web bundle & sync Capacitor Android
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || '' }}
@@ -43,17 +54,22 @@ jobs:
       - name: Configure Android signing keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          GITHUB_REF: ${{ github.ref }}
         run: |
           if [ -n "${ANDROID_KEYSTORE_BASE64}" ]; then
             echo "${ANDROID_KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/recallstack-release.keystore"
             echo "ANDROID_KEYSTORE_PATH=${RUNNER_TEMP}/recallstack-release.keystore" >> "${GITHUB_ENV}"
+            echo "REQUIRE_RELEASE_SIGNING=true" >> "${GITHUB_ENV}"
           else
+            if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+              echo "::warning::ANDROID_KEYSTORE_BASE64 is not set. Falling back to ephemeral debug keystore — configure release keystore secrets for Play Protect / upgrade-compatible verified APK signatures."
+            fi
             KEYSTORE_PATH="${HOME}/.android/debug.keystore"
             if [ ! -f "${KEYSTORE_PATH}" ]; then
               mkdir -p "${HOME}/.android"
               keytool -genkey -v -keystore "${KEYSTORE_PATH}" -storepass android \
                 -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
+                -dname "CN=RecallStack Debug,O=RecallStack,C=US"
             fi
           fi
 
@@ -69,18 +85,39 @@ jobs:
           chmod +x ./gradlew
           ./gradlew assembleRelease --no-daemon
 
+      - name: Verify APK signature & generate SHA-256 verification checksum
+        run: |
+          mkdir -p release-dist
+          APK_FILE="$(find apps/app/android/app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          if [ -z "${APK_FILE}" ]; then
+            echo "::error::No release APK produced."
+            exit 1
+          fi
+          cp "${APK_FILE}" "release-dist/recallstack-release.apk"
+
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1 || true)"
+          if [ -n "${APKSIGNER}" ]; then
+            "${APKSIGNER}" verify --verbose --print-certs "release-dist/recallstack-release.apk"
+          fi
+
+          (cd release-dist && sha256sum recallstack-release.apk > recallstack-release.apk.sha256)
+          cat release-dist/recallstack-release.apk.sha256
+
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: recallstack-release-apk
           path: |
-            apps/app/android/app/build/outputs/apk/release/*.apk
+            release-dist/recallstack-release.apk
+            release-dist/recallstack-release.apk.sha256
             apps/app/android/app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
 
-      - name: Upload APK to GitHub Release
+      - name: Upload Verified APK & Checksum to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: apps/app/android/app/build/outputs/apk/release/*.apk
+          files: |
+            release-dist/recallstack-release.apk
+            release-dist/recallstack-release.apk.sha256
           generate_release_notes: true

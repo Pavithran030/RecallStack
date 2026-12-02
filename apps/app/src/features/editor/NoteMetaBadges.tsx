@@ -115,18 +115,10 @@ export function NoteMetaBadges({
           <LockOutlinedIcon sx={{ fontSize: 16 }} />
           {!compact ? (
             <Typography variant="caption" sx={{ ml: 0.4 }}>
-              Private (local-only AI)
+              Private (AI disabled)
             </Typography>
           ) : null}
         </Box>
-      ) : null}
-
-      {item.syncState === 'pending' ? (
-        <Chip size="small" color="warning" variant="outlined" label="Pending sync" />
-      ) : null}
-
-      {item.syncState === 'conflict' ? (
-        <Chip size="small" color="error" variant="outlined" label="Conflict" />
       ) : null}
     </Stack>
   );

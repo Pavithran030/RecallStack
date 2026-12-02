@@ -95,10 +95,13 @@ export const updateItemSchema = z
     { message: 'At least one field must be updated' },
   );
 
+export const schedulerKindSchema = z.enum(['sm2', 'fsrs']);
+
 export const submitReviewSchema = z.object({
   quality: reviewQualitySchema,
   idempotencyKey: z.string().trim().min(1).max(128),
   reviewedAt: z.string().datetime().optional(),
+  scheduler: schedulerKindSchema.optional(),
 });
 
 export const searchQuerySchema = z.object({

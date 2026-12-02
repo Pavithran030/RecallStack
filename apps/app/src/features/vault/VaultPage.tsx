@@ -21,7 +21,7 @@ import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import { countChecklistProgress, type SearchResultItem } from '@recallstack/shared';
 import { useRecall } from '../../app/RecallProvider.js';
-import { filterAndSearchItems, type VaultFilter } from '../../data/local-query.js';
+import { filterAndSearchItems, type VaultFilter } from '../../data/item-query.js';
 import { usePlatform } from '../../platform/index.js';
 import { NoteMetaBadges } from '../editor/NoteMetaBadges.js';
 import { summarizeNotePreview } from '../editor/templates-ui.js';
@@ -176,7 +176,7 @@ export function VaultPage({
                 ? 'Smart + Keyword Match'
                 : searchMode === 'keyword_fallback'
                   ? 'Server Keyword Match'
-                  : 'Instant Local Search'
+                  : 'Instant Filter Match'
             }
           />
         ) : null}

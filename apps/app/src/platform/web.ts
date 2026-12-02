@@ -13,14 +13,6 @@ export function createWebPlatform(): PlatformCapabilities {
     auth: {
       mode: 'cookie',
     },
-    storagePersist: async () => {
-      if (typeof navigator === 'undefined' || !navigator.storage?.persist) return false;
-      try {
-        return await navigator.storage.persist();
-      } catch {
-        return false;
-      }
-    },
     fileExport: async (filename: string, content: string, mimeType: string) => {
       const blob = new Blob([content], { type: mimeType });
       const url = URL.createObjectURL(blob);
@@ -63,7 +55,7 @@ export function createWebPlatform(): PlatformCapabilities {
       if (typeof document === 'undefined') return;
       const meta = document.querySelector('meta[name="theme-color"]');
       if (meta) {
-        meta.setAttribute('content', mode === 'dark' ? '#0F1115' : '#00796B');
+        meta.setAttribute('content', mode === 'dark' ? '#111413' : '#14362B');
       }
     },
   };

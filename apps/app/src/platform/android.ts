@@ -3,14 +3,12 @@ import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Network } from '@capacitor/network';
 import { Share } from '@capacitor/share';
-import { FastSQL, type SQLConnection } from '@capgo/capacitor-fast-sql';
 import { AccessControl, NativeBiometric } from '@capgo/capacitor-native-biometric';
 import { PrivacyScreen } from '@capgo/capacitor-privacy-screen';
-import type { PlatformCapabilities, SqlDriver, SqlParam } from './types.js';
+import type { PlatformCapabilities } from './types.js';
 import { APP_VERSION, SYNC_PROTOCOL_VERSION } from './web.js';
 
 const TOKEN_KEY = 'recallstack.session.token';
-const SQL_KEY_NAME = 'recallstack.sql.key';
 const BIOMETRIC_PREF_KEY = 'recallstack.biometric.enabled';
 const PRIVACY_PREF_KEY = 'recallstack.privacy_screen.enabled';
 const MIN_ANDROID_WEBVIEW_CHROME = 117;
@@ -21,7 +19,7 @@ function detectOutdatedAndroidWebView(): string | null {
   if (!match?.[1]) return null;
   const major = Number(match[1]);
   if (Number.isFinite(major) && major > 0 && major < MIN_ANDROID_WEBVIEW_CHROME) {
-    return `Android System WebView (Chrome ${major}) is outdated. Update Android System WebView via Google Play to Chrome ${MIN_ANDROID_WEBVIEW_CHROME}+ for encrypted local storage.`;
+    return `Android System WebView (Chrome ${major}) is outdated. Update Android System WebView via Google Play to Chrome ${MIN_ANDROID_WEBVIEW_CHROME}+ for modern TLS & security.`;
   }
   return null;
 }
@@ -42,41 +40,6 @@ function readBoolPref(key: string, defaultValue: boolean): boolean {
 function writeBoolPref(key: string, value: boolean): void {
   if (typeof localStorage === 'undefined') return;
   localStorage.setItem(key, value ? 'true' : 'false');
-}
-
-async function getOrCreateSqlKey(): Promise<string> {
-  try {
-    const existing = await NativeBiometric.getData({ key: SQL_KEY_NAME });
-    if (existing.value) return existing.value;
-  } catch {
-    // Key absent on first install; generate fresh key below
-  }
-
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  const generated = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-
-  await NativeBiometric.setData({
-    key: SQL_KEY_NAME,
-    value: generated,
-    accessControl: AccessControl.NONE,
-  });
-  return generated;
-}
-
-function wrapFastSqlConnection(conn: SQLConnection): SqlDriver {
-  const driver: SqlDriver = {
-    async query(sql: string, params?: readonly SqlParam[]) {
-      return await conn.query(sql, params ? [...params] : undefined);
-    },
-    async run(sql: string, params?: readonly SqlParam[]) {
-      await conn.run(sql, params ? [...params] : undefined);
-    },
-    async transaction<T>(fn: (tx: SqlDriver) => Promise<T>): Promise<T> {
-      return await conn.transaction(async (txConn) => fn(wrapFastSqlConnection(txConn)));
-    },
-  };
-  return driver;
 }
 
 export async function createAndroidPlatform(): Promise<PlatformCapabilities> {
@@ -118,7 +81,7 @@ export async function createAndroidPlatform(): Promise<PlatformCapabilities> {
             const res = await NativeBiometric.getSecureData({
               key: TOKEN_KEY,
               title: 'Unlock RecallStack',
-              subtitle: 'Authenticate to access your technical vault',
+              subtitle: 'Authenticate to access your online RecallStack account',
               negativeButtonText: 'Cancel',
             });
             return { token: res.value ?? null };
@@ -145,17 +108,6 @@ export async function createAndroidPlatform(): Promise<PlatformCapabilities> {
       },
       clearToken,
     },
-    openSqlDb: async () => {
-      const encryptionKey = await getOrCreateSqlKey();
-      const conn = await FastSQL.connect({
-        database: 'recallstack_v2',
-        encrypted: true,
-        encryptionKey,
-        walMode: true,
-        performancePresets: true,
-      });
-      return wrapFastSqlConnection(conn);
-    },
     fileExport: async (filename: string, content: string) => {
       const { uri } = await Filesystem.writeFile({
         path: filename,
@@ -166,7 +118,7 @@ export async function createAndroidPlatform(): Promise<PlatformCapabilities> {
       await Share.share({
         title: filename,
         url: uri,
-        dialogTitle: 'Export RecallStack Vault',
+        dialogTitle: 'Export RecallStack Library',
       });
     },
     biometrics: {

@@ -6,40 +6,55 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type ReactNode,
 } from 'react';
 import { useColorScheme } from '@mui/material/styles';
 import {
+  buildCreateItemPayload,
   toggleChecklistItemAt,
   uuidv7,
   type CreateItemInput,
-  type LocalConflictRecord,
   type RecallItem,
   type ReviewQuality,
   type SchedulerKind,
-  type SyncStatus,
   type TrackerStats,
   type UpdateItemInput,
 } from '@recallstack/shared';
-import { ApiClient, type AuthSessionUser } from '../data/api-client.js';
 import {
-  computeLocalTrackerStats,
-  formatLocalMarkdownExport,
+  ApiClient,
+  ApiError,
+  getApiBaseUrl,
+  saveNativeServerUrl,
+  type AuthSessionUser,
+} from '../data/api-client.js';
+import {
+  computeTrackerStatsFallback,
+  formatMarkdownArchive,
   getCollectionSummaries,
   type CollectionSummary,
-} from '../data/local-query.js';
-import {
-  LocalDowngradeError,
-  openLocalStore,
-  type LocalStore,
-} from '../data/local-store/index.js';
-import { buildInitialSeedItems } from '../data/seed.js';
-import { SyncEngine, type ConflictResolutionChoice } from '../data/sync/engine.js';
+} from '../data/item-query.js';
+import type { LegalTabId } from '../features/legal/LegalDialog.js';
 import { registerWebOnlyServiceWorker, usePlatform } from '../platform/index.js';
 
-const SCHEDULER_META_KEY = 'recallstack.scheduler';
-const LAST_BACKUP_META_KEY = 'recallstack.lastBackupAt';
+const SCHEDULER_UI_PREF_KEY = 'recallstack.ui.scheduler';
+
+export interface OnlineConnectionStatus {
+  state: 'connecting' | 'online' | 'syncing' | 'error';
+  lastSyncedAt: string | null;
+  lastError: string | null;
+  dbLatencyMs: number | null;
+  serverUrl: string;
+}
+
+export interface OnlineConflictState {
+  server: RecallItem;
+  minePatch: Partial<Omit<UpdateItemInput, 'expectedVersion'>>;
+}
+
+export type OnlineConflictChoice =
+  | { action: 'keep_server' }
+  | { action: 'keep_mine' }
+  | { action: 'merge'; patch: Partial<Omit<UpdateItemInput, 'expectedVersion'>> };
 
 export interface ToastNotice {
   id: string;
@@ -52,19 +67,22 @@ export interface ToastNotice {
 interface RecallContextValue {
   ready: boolean;
   items: RecallItem[];
-  conflicts: LocalConflictRecord[];
+  onlineConflict: OnlineConflictState | null;
   user: AuthSessionUser | null;
-  syncStatus: SyncStatus;
+  onlineStatus: OnlineConnectionStatus;
+  connectionError: string | null;
   schedulerKind: SchedulerKind;
   lastBackupAt: string | null;
   dueItems: RecallItem[];
   collections: CollectionSummary[];
   trackerStats: TrackerStats;
   upgradeMinProtocol: number | null;
-  recoveryError: string | null;
-  pendingSignOutConfirm: boolean;
   conflictDialogOpen: boolean;
   setConflictDialogOpen: (open: boolean) => void;
+  legalDialogOpen: boolean;
+  legalTab: LegalTabId;
+  openLegalDocs: (tab?: LegalTabId) => void;
+  closeLegalDocs: () => void;
   toast: ToastNotice | null;
   dismissToast: () => void;
   showToast: (notice: Omit<ToastNotice, 'id'>) => void;
@@ -75,58 +93,43 @@ interface RecallContextValue {
   toggleChecklistTask: (id: string, taskIndex: number) => Promise<RecallItem | null>;
   deleteItem: (id: string) => Promise<void>;
   submitReview: (id: string, quality: ReviewQuality, now?: Date) => Promise<RecallItem | null>;
-  resolveConflict: (itemId: string, choice: ConflictResolutionChoice) => Promise<void>;
+  resolveConflict: (choice: OnlineConflictChoice) => Promise<void>;
   syncNow: (force?: boolean) => Promise<void>;
+  testConnection: () => Promise<void>;
+  configureServerUrl: (rawUrl: string) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (name: string, email: string, password: string, inviteCode?: string) => Promise<void>;
+  signUp: (
+    name: string,
+    email: string,
+    password: string,
+    termsAccepted: boolean,
+    inviteCode?: string,
+  ) => Promise<void>;
   requestSignOut: () => Promise<void>;
-  confirmDiscardSignOut: () => Promise<void>;
-  cancelSignOut: () => void;
   exportVault: (format: 'json' | 'markdown') => Promise<void>;
-  exportRescueBackup: () => Promise<void>;
-  resetLocalCache: () => Promise<void>;
   deleteAccount: () => Promise<void>;
   api: ApiClient;
 }
 
 const RecallContext = createContext<RecallContextValue | null>(null);
 
-const EMPTY_STATUS: SyncStatus = {
-  state: 'idle',
-  pendingCount: 0,
-  conflictCount: 0,
-  lastSyncedAt: null,
-  lastError: null,
-};
+function readUiScheduler(): SchedulerKind {
+  if (typeof localStorage === 'undefined') return 'sm2';
+  return localStorage.getItem(SCHEDULER_UI_PREF_KEY) === 'fsrs' ? 'fsrs' : 'sm2';
+}
 
 export function RecallProvider({
   children,
-  initialStore,
   initialApi,
+  onSignedOut,
 }: {
   children: ReactNode;
-  initialStore?: LocalStore;
   initialApi?: ApiClient;
+  onSignedOut?: () => void;
 }) {
   const platform = usePlatform();
   const { mode, systemMode } = useColorScheme();
-  const storeRef = useRef<LocalStore | null>(initialStore ?? null);
-  const engineRef = useRef<SyncEngine | null>(null);
   const apiRef = useRef<ApiClient | null>(initialApi ?? null);
-
-  const [ready, setReady] = useState(false);
-  const [items, setItems] = useState<RecallItem[]>([]);
-  const [conflicts, setConflicts] = useState<LocalConflictRecord[]>([]);
-  const [reviewTimestamps, setReviewTimestamps] = useState<string[]>([]);
-  const [user, setUser] = useState<AuthSessionUser | null>(null);
-  const [schedulerKind, setSchedulerState] = useState<SchedulerKind>('sm2');
-  const [lastBackupAt, setLastBackupAt] = useState<string | null>(null);
-  const [upgradeMinProtocol, setUpgradeMinProtocol] = useState<number | null>(null);
-  const [recoveryError, setRecoveryError] = useState<string | null>(null);
-  const [pendingSignOutConfirm, setPendingSignOutConfirm] = useState(false);
-  const [conflictDialogOpen, setConflictDialogOpen] = useState(false);
-  const [toast, setToast] = useState<ToastNotice | null>(null);
-  const [remoteStats, setRemoteStats] = useState<TrackerStats | null>(null);
 
   if (!apiRef.current) {
     apiRef.current = new ApiClient(platform, {
@@ -136,6 +139,30 @@ export function RecallProvider({
     });
   }
   const api = apiRef.current;
+
+  const [ready, setReady] = useState(false);
+  const [items, setItems] = useState<RecallItem[]>([]);
+  const [onlineConflict, setOnlineConflict] = useState<OnlineConflictState | null>(null);
+  const [user, setUser] = useState<AuthSessionUser | null>(null);
+  const userRef = useRef<AuthSessionUser | null>(null);
+  userRef.current = user;
+
+  const [schedulerKind, setSchedulerState] = useState<SchedulerKind>(() => readUiScheduler());
+  const [lastBackupAt, setLastBackupAt] = useState<string | null>(null);
+  const [upgradeMinProtocol, setUpgradeMinProtocol] = useState<number | null>(null);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [conflictDialogOpen, setConflictDialogOpen] = useState(false);
+  const [legalDialogOpen, setLegalDialogOpen] = useState(false);
+  const [legalTab, setLegalTab] = useState<LegalTabId>('terms');
+  const [toast, setToast] = useState<ToastNotice | null>(null);
+  const [remoteStats, setRemoteStats] = useState<TrackerStats | null>(null);
+  const [onlineStatus, setOnlineStatus] = useState<OnlineConnectionStatus>(() => ({
+    state: 'connecting',
+    lastSyncedAt: null,
+    lastError: null,
+    dbLatencyMs: null,
+    serverUrl: getApiBaseUrl(platform.isNative),
+  }));
 
   const showToast = useCallback((notice: Omit<ToastNotice, 'id'>) => {
     setToast({
@@ -147,71 +174,181 @@ export function RecallProvider({
 
   const dismissToast = useCallback(() => setToast(null), []);
 
+  const openLegalDocs = useCallback((tab: LegalTabId = 'terms') => {
+    setLegalTab(tab);
+    setLegalDialogOpen(true);
+  }, []);
+
+  const closeLegalDocs = useCallback(() => {
+    setLegalDialogOpen(false);
+  }, []);
+
   // Sync system bar theme on native & PWA meta theme-color
   useEffect(() => {
     const resolved = mode === 'system' ? (systemMode ?? 'light') : (mode ?? 'light');
     void platform.setSystemBarStyle?.(resolved === 'dark' ? 'dark' : 'light');
   }, [mode, systemMode, platform]);
 
-  const reloadLocalSnapshot = useCallback(async () => {
-    const store = storeRef.current;
-    const engine = engineRef.current;
-    if (!store || !engine) return;
-    const [nextItems, nextConflicts, nextReviews] = await Promise.all([
-      store.getItems(false),
-      store.getConflicts(),
-      engine.getRecentReviewTimestamps(),
-    ]);
-    setItems(nextItems);
-    setConflicts(nextConflicts);
-    setReviewTimestamps(nextReviews);
-  }, []);
+  const testConnection = useCallback(async () => {
+    const endpoint = api.getServerEndpoint();
+    if (!api.hasReachableEndpointConfig()) {
+      const msg = 'Set your live HTTPS RecallStack server URL before signing in.';
+      setConnectionError(msg);
+      setOnlineStatus({
+        state: 'error',
+        lastSyncedAt: null,
+        lastError: msg,
+        dbLatencyMs: null,
+        serverUrl: '',
+      });
+      return;
+    }
 
-  // Boot storage, migrations, auth session & sync loop once
+    setOnlineStatus((prev) => ({
+      ...prev,
+      state: 'connecting',
+      lastError: null,
+      serverUrl: endpoint,
+    }));
+
+    try {
+      const health = await api.checkHealth(true);
+      setConnectionError(null);
+      setOnlineStatus((prev) => ({
+        ...prev,
+        state: 'online',
+        dbLatencyMs: health.dbLatencyMs ?? null,
+        lastError: null,
+        serverUrl: endpoint,
+      }));
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Unable to reach live online database.';
+      setConnectionError(msg);
+      setOnlineStatus((prev) => ({
+        ...prev,
+        state: 'error',
+        dbLatencyMs: null,
+        lastError: msg,
+        serverUrl: endpoint,
+      }));
+    }
+  }, [api]);
+
+  const configureServerUrl = useCallback(
+    async (rawUrl: string) => {
+      const saved = saveNativeServerUrl(rawUrl);
+      setOnlineStatus((prev) => ({ ...prev, serverUrl: saved, lastError: null }));
+      await testConnection();
+    },
+    [testConnection],
+  );
+
+  const refreshOnlineData = useCallback(async () => {
+    const endpoint = api.getServerEndpoint();
+    setOnlineStatus((prev) => ({ ...prev, state: 'syncing', lastError: null, serverUrl: endpoint }));
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const [liveItems, liveStats] = await Promise.all([
+        api.listAllItems(),
+        api.getTrackerStats(tz).catch(() => null),
+      ]);
+      setItems(liveItems.filter((i) => !i.deletedAt));
+      if (liveStats) setRemoteStats(liveStats);
+      setConnectionError(null);
+      setOnlineStatus((prev) => ({
+        ...prev,
+        state: 'online',
+        lastSyncedAt: new Date().toISOString(),
+        lastError: null,
+        serverUrl: endpoint,
+      }));
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setUser(null);
+        setItems([]);
+        setRemoteStats(null);
+        setOnlineConflict(null);
+        onSignedOut?.();
+        return;
+      }
+      const msg = err instanceof Error ? err.message : 'Failed to refresh online library.';
+      setConnectionError(msg);
+      setOnlineStatus((prev) => ({
+        ...prev,
+        state: 'error',
+        lastError: msg,
+        serverUrl: endpoint,
+      }));
+      throw err;
+    }
+  }, [api, onSignedOut]);
+
+  // Boot live session check & load account items strictly from Neon Postgres (no local DB!)
   useEffect(() => {
     let active = true;
     const boot = async () => {
       try {
-        const store = initialStore ?? (await openLocalStore(platform));
-        if (initialStore) await store.init();
-        storeRef.current = store;
+        if (!api.hasReachableEndpointConfig()) {
+          if (!active) return;
+          const msg = 'Set your live HTTPS RecallStack server URL before signing in.';
+          setConnectionError(msg);
+          setOnlineStatus({
+            state: 'error',
+            lastSyncedAt: null,
+            lastError: msg,
+            dbLatencyMs: null,
+            serverUrl: '',
+          });
+          setReady(true);
+          return;
+        }
 
-        const engine = new SyncEngine(store, api, platform);
-        engineRef.current = engine;
-
-        const [savedScheduler, savedBackup, existingItems, seededFlag] = await Promise.all([
-          store.getMeta(SCHEDULER_META_KEY),
-          store.getMeta(LAST_BACKUP_META_KEY),
-          store.getItems(false),
-          store.getMeta('initialSeedDone'),
+        const [healthRes, sessionUser] = await Promise.all([
+          api
+            .checkHealth(true)
+            .then((h) => ({ ok: true as const, latency: h.dbLatencyMs ?? null, err: null }))
+            .catch((e) => ({
+              ok: false as const,
+              latency: null,
+              err: e instanceof Error ? e.message : 'Unable to reach live online database.',
+            })),
+          api.getSession().catch(() => null),
         ]);
 
-        if (savedScheduler === 'fsrs' || savedScheduler === 'sm2') {
-          setSchedulerState(savedScheduler);
-        }
-        if (savedBackup) setLastBackupAt(savedBackup);
-
-        const sessionUser = await api.getSession();
         if (!active) return;
 
-        if (!sessionUser && existingItems.length === 0 && !seededFlag) {
-          await store.upsertItems(buildInitialSeedItems());
-          await store.setMeta('initialSeedDone', '1');
+        if (!healthRes.ok) {
+          setConnectionError(healthRes.err);
+          setOnlineStatus((prev) => ({
+            ...prev,
+            state: 'error',
+            dbLatencyMs: null,
+            lastError: healthRes.err,
+            serverUrl: api.getServerEndpoint(),
+          }));
+        } else {
+          setConnectionError(null);
+          setOnlineStatus((prev) => ({
+            ...prev,
+            state: 'online',
+            dbLatencyMs: healthRes.latency,
+            lastError: null,
+            serverUrl: api.getServerEndpoint(),
+          }));
         }
 
         if (sessionUser) {
           setUser(sessionUser);
-          engine.setAuthContext(sessionUser.id);
+          await refreshOnlineData().catch(() => undefined);
+        } else {
+          setUser(null);
+          setItems([]);
+          setRemoteStats(null);
         }
 
-        await engine.start();
-        await reloadLocalSnapshot();
         if (!active) return;
         setReady(true);
-
-        if (platform.storagePersist && !sessionUser) {
-          void platform.storagePersist();
-        }
 
         void registerWebOnlyServiceWorker(platform, (applyUpdate) => {
           showToast({
@@ -221,94 +358,130 @@ export function RecallProvider({
             onAction: () => void applyUpdate(),
           });
         });
-
-        if (sessionUser) {
-          await engine.syncNow();
-          await reloadLocalSnapshot();
-          const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-          void api
-            .getTrackerStats(tz)
-            .then((s) => {
-              if (active) setRemoteStats(s);
-            })
-            .catch(() => undefined);
-        }
       } catch (err) {
         if (!active) return;
-        if (err instanceof LocalDowngradeError) {
-          setRecoveryError(err.message);
-        } else {
-          setRecoveryError(err instanceof Error ? err.message : 'Failed to initialize local database.');
-        }
+        const msg = err instanceof Error ? err.message : 'Online session check failed.';
+        setConnectionError(msg);
+        setOnlineStatus((prev) => ({ ...prev, state: 'error', lastError: msg }));
         setReady(true);
       }
     };
 
     void boot();
+
+    const stopResume = platform.onResume(() => {
+      if (userRef.current) {
+        void refreshOnlineData().catch(() => undefined);
+      }
+    });
+
+    const stopNetwork = platform.network.subscribe((online) => {
+      if (online && userRef.current) {
+        void refreshOnlineData().catch(() => undefined);
+      } else if (!online) {
+        setOnlineStatus((prev) => ({
+          ...prev,
+          state: 'error',
+          lastError: 'Internet connection lost. RecallStack requires an active connection to the online database.',
+        }));
+      }
+    });
+
     return () => {
       active = false;
-      engineRef.current?.stop();
+      stopResume();
+      stopNetwork();
     };
-  }, [platform, api, initialStore, reloadLocalSnapshot, showToast]);
-
-  const subscribeSync = useCallback((listener: () => void) => {
-    const engine = engineRef.current;
-    if (!engine) return () => undefined;
-    return engine.subscribe(listener);
-  }, []);
-
-  const getSyncSnapshot = useCallback(() => {
-    return engineRef.current?.getStatus() ?? EMPTY_STATUS;
-  }, [ready]);
-
-  const syncStatus = useSyncExternalStore(subscribeSync, getSyncSnapshot, () => EMPTY_STATUS);
-
-  const pruneDemoSeedBeforeCloudSync = useCallback(async () => {
-    const store = storeRef.current;
-    if (!store) return;
-    const all = await store.getItems(false);
-    for (const item of all) {
-      if (item.userId === 'local' && item.clientId?.startsWith('seed-') && item.syncState !== 'pending') {
-        await store.removeItem(item.id);
-      }
-    }
-  }, []);
+  }, [api, platform, refreshOnlineData, showToast]);
 
   const setSchedulerKind = useCallback(async (kind: SchedulerKind) => {
     setSchedulerState(kind);
-    await storeRef.current?.setMeta(SCHEDULER_META_KEY, kind);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SCHEDULER_UI_PREF_KEY, kind);
+    }
   }, []);
+
+  const refreshStatsQuietly = useCallback(() => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    void api
+      .getTrackerStats(tz)
+      .then((s) => setRemoteStats(s))
+      .catch(() => undefined);
+  }, [api]);
 
   const createItem = useCallback(
     async (rawInput: string, overrides?: Partial<Omit<CreateItemInput, 'id'>>) => {
-      const engine = engineRef.current;
-      if (!engine) throw new Error('Storage not initialized');
-      const created = await engine.createLocalItem(rawInput, overrides);
-      await reloadLocalSnapshot();
+      if (!userRef.current) {
+        throw new Error('Sign in with your email account first.');
+      }
+      const payload = buildCreateItemPayload(rawInput, {
+        id: uuidv7(),
+        ...overrides,
+      });
+      const created = await api.createItem(payload);
+      setItems((prev) => [created, ...prev.filter((i) => i.id !== created.id)]);
+      setOnlineStatus((prev) => ({
+        ...prev,
+        state: 'online',
+        lastSyncedAt: new Date().toISOString(),
+        lastError: null,
+      }));
+      refreshStatsQuietly();
       return created;
     },
-    [reloadLocalSnapshot],
+    [api, refreshStatsQuietly],
   );
 
   const updateItem = useCallback(
     async (id: string, patch: Omit<UpdateItemInput, 'expectedVersion'>) => {
-      const engine = engineRef.current;
-      if (!engine) throw new Error('Storage not initialized');
-      const updated = await engine.updateLocalItem(id, patch);
-      await reloadLocalSnapshot();
-      return updated;
+      const existing = items.find((i) => i.id === id && !i.deletedAt);
+      if (!existing) return null;
+
+      try {
+        const updated = await api.updateItem(id, {
+          ...patch,
+          expectedVersion: existing.version,
+        });
+        setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+        setOnlineStatus((prev) => ({
+          ...prev,
+          state: 'online',
+          lastSyncedAt: new Date().toISOString(),
+          lastError: null,
+        }));
+        refreshStatsQuietly();
+        return updated;
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409 && err.serverItem) {
+          setItems((prev) =>
+            err.serverItem!.deletedAt
+              ? prev.filter((i) => i.id !== id)
+              : prev.map((i) => (i.id === id ? err.serverItem! : i)),
+          );
+          setOnlineConflict({ server: err.serverItem, minePatch: patch });
+          setConflictDialogOpen(true);
+          return err.serverItem;
+        }
+        throw err;
+      }
     },
-    [reloadLocalSnapshot],
+    [api, items, refreshStatsQuietly],
   );
 
   const deleteItem = useCallback(
     async (id: string) => {
-      const engine = engineRef.current;
-      if (!engine) throw new Error('Storage not initialized');
-      await engine.deleteLocalItem(id);
-      await reloadLocalSnapshot();
+      const existing = items.find((i) => i.id === id && !i.deletedAt);
+      await api.deleteItem(id, existing?.version);
+      setItems((prev) => prev.filter((i) => i.id !== id));
+      setOnlineStatus((prev) => ({
+        ...prev,
+        state: 'online',
+        lastSyncedAt: new Date().toISOString(),
+        lastError: null,
+      }));
+      refreshStatsQuietly();
     },
-    [reloadLocalSnapshot],
+    [api, items, refreshStatsQuietly],
   );
 
   const togglePin = useCallback(
@@ -333,50 +506,65 @@ export function RecallProvider({
 
   const submitReview = useCallback(
     async (id: string, quality: ReviewQuality, now?: Date) => {
-      const engine = engineRef.current;
-      if (!engine) throw new Error('Storage not initialized');
-      const reviewed = await engine.reviewLocalItem(id, quality, schedulerKind, now);
-      await reloadLocalSnapshot();
-      return reviewed;
+      const updated = await api.submitReview(id, {
+        quality,
+        idempotencyKey: uuidv7(),
+        reviewedAt: (now ?? new Date()).toISOString(),
+        scheduler: schedulerKind,
+      });
+      setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+      setOnlineStatus((prev) => ({
+        ...prev,
+        state: 'online',
+        lastSyncedAt: new Date().toISOString(),
+        lastError: null,
+      }));
+      refreshStatsQuietly();
+      return updated;
     },
-    [schedulerKind, reloadLocalSnapshot],
+    [api, refreshStatsQuietly, schedulerKind],
   );
 
   const resolveConflict = useCallback(
-    async (itemId: string, choice: ConflictResolutionChoice) => {
-      const engine = engineRef.current;
-      if (!engine) return;
-      await engine.resolveConflict(itemId, choice);
-      await reloadLocalSnapshot();
-      if ((await storeRef.current?.getConflicts())?.length === 0) {
+    async (choice: OnlineConflictChoice) => {
+      if (!onlineConflict) return;
+      if (choice.action === 'keep_server') {
+        setItems((prev) =>
+          onlineConflict.server.deletedAt
+            ? prev.filter((i) => i.id !== onlineConflict.server.id)
+            : prev.map((i) => (i.id === onlineConflict.server.id ? onlineConflict.server : i)),
+        );
+        setOnlineConflict(null);
         setConflictDialogOpen(false);
+        return;
       }
+
+      const patch = choice.action === 'merge' ? choice.patch : onlineConflict.minePatch;
+      const updated = await api.updateItem(onlineConflict.server.id, {
+        ...patch,
+        expectedVersion: onlineConflict.server.version,
+      });
+      setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+      setOnlineConflict(null);
+      setConflictDialogOpen(false);
     },
-    [reloadLocalSnapshot],
+    [api, onlineConflict],
   );
 
-  const syncNow = useCallback(
-    async (force: boolean = false) => {
-      const engine = engineRef.current;
-      if (!engine) return;
-      await engine.syncNow(force);
-      await reloadLocalSnapshot();
-    },
-    [reloadLocalSnapshot],
-  );
+  const syncNow = useCallback(async () => {
+    if (!userRef.current) return;
+    await refreshOnlineData();
+  }, [refreshOnlineData]);
 
   const completeSignIn = useCallback(
     async (signedUser: AuthSessionUser) => {
       setUser(signedUser);
-      await pruneDemoSeedBeforeCloudSync();
-      if (platform.storagePersist) {
-        void platform.storagePersist();
-      }
-      engineRef.current?.setAuthContext(signedUser.id);
-      await engineRef.current?.syncNow(true);
-      await reloadLocalSnapshot();
+      setItems([]);
+      setRemoteStats(null);
+      setOnlineConflict(null);
+      await refreshOnlineData();
     },
-    [platform, pruneDemoSeedBeforeCloudSync, reloadLocalSnapshot],
+    [refreshOnlineData],
   );
 
   const signIn = useCallback(
@@ -389,106 +577,66 @@ export function RecallProvider({
   );
 
   const signUp = useCallback(
-    async (name: string, email: string, password: string, inviteCode?: string) => {
-      const signed = await api.signUp(name, email, password, inviteCode);
+    async (
+      name: string,
+      email: string,
+      password: string,
+      termsAccepted: boolean,
+      inviteCode?: string,
+    ) => {
+      const signed = await api.signUp(name, email, password, termsAccepted, inviteCode);
       await completeSignIn(signed);
-      showToast({ message: 'Account created cleanly.', severity: 'success' });
+      showToast({
+        message: 'Fresh email account created on live cloud Postgres.',
+        severity: 'success',
+      });
     },
     [api, completeSignIn, showToast],
   );
 
-  const executeSignOut = useCallback(async () => {
-    setPendingSignOutConfirm(false);
+  const requestSignOut = useCallback(async () => {
     await api.signOut().catch(() => undefined);
     setUser(null);
+    setItems([]);
     setRemoteStats(null);
-    await engineRef.current?.resetForSignOut();
-    await storeRef.current?.upsertItems(buildInitialSeedItems());
-    await storeRef.current?.setMeta('initialSeedDone', '1');
-    await reloadLocalSnapshot();
-    showToast({ message: 'Signed out and local vault cleared.', severity: 'info' });
-  }, [api, reloadLocalSnapshot, showToast]);
-
-  const requestSignOut = useCallback(async () => {
-    const outbox = (await storeRef.current?.getOutbox()) ?? [];
-    if (outbox.length > 0) {
-      setPendingSignOutConfirm(true);
-      return;
-    }
-    await executeSignOut();
-  }, [executeSignOut]);
-
-  const confirmDiscardSignOut = useCallback(async () => {
-    await executeSignOut();
-  }, [executeSignOut]);
-
-  const cancelSignOut = useCallback(() => {
-    setPendingSignOutConfirm(false);
-  }, []);
+    setOnlineConflict(null);
+    setConflictDialogOpen(false);
+    onSignedOut?.();
+    showToast({ message: 'Signed out. Session credentials cleared.', severity: 'info' });
+  }, [api, onSignedOut, showToast]);
 
   const exportVault = useCallback(
     async (format: 'json' | 'markdown') => {
       const stamp = new Date().toISOString().slice(0, 10);
       let content = '';
-      if (user && (await platform.network.isOnline())) {
-        try {
-          content = await api.exportVault(format);
-        } catch {
-          content = '';
-        }
-      }
-      if (!content) {
+      try {
+        content = await api.exportVault(format);
+      } catch {
         content =
           format === 'markdown'
-            ? formatLocalMarkdownExport(items)
+            ? formatMarkdownArchive(items)
             : JSON.stringify({ exportedAt: new Date().toISOString(), count: items.length, items }, null, 2);
       }
 
       const ext = format === 'markdown' ? 'md' : 'json';
-      const mime = format === 'markdown' ? 'text/markdown;charset=utf-8' : 'application/json;charset=utf-8';
+      const mime =
+        format === 'markdown' ? 'text/markdown;charset=utf-8' : 'application/json;charset=utf-8';
       await platform.fileExport(`recallstack-${stamp}.${ext}`, content, mime);
-      const nowIso = new Date().toISOString();
-      setLastBackupAt(nowIso);
-      await storeRef.current?.setMeta(LAST_BACKUP_META_KEY, nowIso);
+      setLastBackupAt(new Date().toISOString());
       showToast({ message: `Exported recallstack-${stamp}.${ext}`, severity: 'success' });
     },
-    [api, items, platform, showToast, user],
+    [api, items, platform, showToast],
   );
-
-  const exportRescueBackup = useCallback(async () => {
-    const store = storeRef.current;
-    const json = store
-      ? await store.exportRecoverySnapshot()
-      : JSON.stringify({ exportedAt: new Date().toISOString(), items }, null, 2);
-    const stamp = new Date().toISOString().slice(0, 10);
-    await platform.fileExport(`recallstack-rescue-${stamp}.json`, json, 'application/json;charset=utf-8');
-  }, [items, platform]);
-
-  const resetLocalCache = useCallback(async () => {
-    if (storeRef.current) {
-      await storeRef.current.clearAll();
-      if (!user) {
-        await storeRef.current.upsertItems(buildInitialSeedItems());
-        await storeRef.current.setMeta('initialSeedDone', '1');
-      }
-      await reloadLocalSnapshot();
-    } else if (typeof indexedDB !== 'undefined') {
-      await new Promise<void>((resolve) => {
-        const req = indexedDB.deleteDatabase('recallstack_vault');
-        req.onsuccess = () => resolve();
-        req.onerror = () => resolve();
-        req.onblocked = () => resolve();
-      });
-      window.location.reload();
-    }
-    setRecoveryError(null);
-    showToast({ message: 'Local cache reset cleanly.', severity: 'info' });
-  }, [reloadLocalSnapshot, showToast, user]);
 
   const deleteAccount = useCallback(async () => {
     await api.deleteAccount();
-    await executeSignOut();
-  }, [api, executeSignOut]);
+    setUser(null);
+    setItems([]);
+    setRemoteStats(null);
+    setOnlineConflict(null);
+    onSignedOut?.();
+    showToast({ message: 'Account and all online records permanently deleted.', severity: 'info' });
+  }, [api, onSignedOut, showToast]);
 
   const dueItems = useMemo(() => {
     const nowMs = Date.now();
@@ -497,31 +645,29 @@ export function RecallProvider({
       .sort((a, b) => Date.parse(a.nextReviewAt) - Date.parse(b.nextReviewAt));
   }, [items]);
 
-  const localStats = useMemo(
-    () => computeLocalTrackerStats(items, reviewTimestamps),
-    [items, reviewTimestamps],
-  );
-
+  const fallbackStats = useMemo(() => computeTrackerStatsFallback(items), [items]);
   const collections = useMemo(() => getCollectionSummaries(items), [items]);
-
-  const trackerStats = remoteStats ?? localStats;
+  const trackerStats = remoteStats ?? fallbackStats;
 
   const value: RecallContextValue = {
     ready,
     items,
-    conflicts,
+    onlineConflict,
     user,
-    syncStatus,
+    onlineStatus,
+    connectionError,
     schedulerKind,
     lastBackupAt,
     dueItems,
     collections,
     trackerStats,
     upgradeMinProtocol,
-    recoveryError,
-    pendingSignOutConfirm,
     conflictDialogOpen,
     setConflictDialogOpen,
+    legalDialogOpen,
+    legalTab,
+    openLegalDocs,
+    closeLegalDocs,
     toast,
     dismissToast,
     showToast,
@@ -534,14 +680,12 @@ export function RecallProvider({
     submitReview,
     resolveConflict,
     syncNow,
+    testConnection,
+    configureServerUrl,
     signIn,
     signUp,
     requestSignOut,
-    confirmDiscardSignOut,
-    cancelSignOut,
     exportVault,
-    exportRescueBackup,
-    resetLocalCache,
     deleteAccount,
     api,
   };

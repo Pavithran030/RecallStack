@@ -16,7 +16,6 @@ import ListItemButton from '@mui/material/ListItemButton';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
 import Paper from '@mui/material/Paper';
-import Snackbar from '@mui/material/Snackbar';
 import Stack from '@mui/material/Stack';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
@@ -27,15 +26,10 @@ import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import TodayOutlinedIcon from '@mui/icons-material/TodayOutlined';
-import { DISPLAY_FONT } from '../theme/theme.js';
 import { usePlatform } from '../platform/index.js';
+import { DISPLAY_FONT } from '../theme/theme.js';
 import { useRecall } from './RecallProvider.js';
-import {
-  ConfirmPendingSignOutDialog,
-  ConflictResolverDialog,
-  LocalRecoveryScreen,
-  UpgradeRequiredScreen,
-} from './SystemScreens.js';
+import { ConflictResolverDialog } from './SystemScreens.js';
 
 const DRAWER_WIDTH = 248;
 
@@ -68,22 +62,13 @@ export function AppShell({
   const {
     items,
     collections,
-    syncStatus,
-    conflicts,
+    onlineStatus,
+    onlineConflict,
     user,
-    upgradeMinProtocol,
-    recoveryError,
-    pendingSignOutConfirm,
     conflictDialogOpen,
     setConflictDialogOpen,
-    toast,
-    dismissToast,
     showToast,
     resolveConflict,
-    confirmDiscardSignOut,
-    cancelSignOut,
-    exportRescueBackup,
-    resetLocalCache,
   } = useRecall();
 
   const [dismissedWebViewWarn, setDismissedWebViewWarn] = useState(false);
@@ -124,53 +109,16 @@ export function AppShell({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onOpenCapture]);
 
-  if (upgradeMinProtocol !== null) {
-    return (
-      <UpgradeRequiredScreen
-        platform={platform}
-        minProtocol={upgradeMinProtocol}
-        onExportRescue={exportRescueBackup}
-      />
-    );
-  }
-
-  if (recoveryError) {
-    return (
-      <LocalRecoveryScreen
-        message={recoveryError}
-        onExportRescue={exportRescueBackup}
-        onResetCache={resetLocalCache}
-      />
-    );
-  }
-
   const currentTab = activeNavPath(pathname);
   const pinnedCount = items.filter((i) => !i.deletedAt && i.pinned).length;
 
-  const showSyncChip =
-    syncStatus.state === 'offline' ||
-    syncStatus.state === 'syncing' ||
-    syncStatus.state === 'error' ||
-    syncStatus.conflictCount > 0 ||
-    syncStatus.pendingCount > 0;
-
-  const syncChipLabel =
-    syncStatus.conflictCount > 0
-      ? `${syncStatus.conflictCount} conflict`
-      : syncStatus.state === 'offline'
-        ? 'Offline'
-        : syncStatus.state === 'error'
-          ? 'Sync error'
-          : syncStatus.state === 'syncing'
-            ? 'Syncing...'
-            : `${syncStatus.pendingCount} pending`;
-
-  const syncChipColor =
-    syncStatus.conflictCount > 0 || syncStatus.state === 'error'
-      ? 'warning'
-      : syncStatus.state === 'offline'
-        ? 'default'
-        : 'primary';
+  const statusChip = onlineConflict
+    ? { label: 'Edit conflict', color: 'warning' as const, onClick: () => setConflictDialogOpen(true) }
+    : onlineStatus.state === 'error'
+      ? { label: 'Connection error', color: 'warning' as const, onClick: undefined }
+      : onlineStatus.state === 'syncing'
+        ? { label: 'Refreshing...', color: 'primary' as const, onClick: undefined }
+        : { label: 'Live Cloud DB', color: 'success' as const, onClick: undefined };
 
   return (
     <Box sx={{ display: 'flex', minHeight: '100dvh', bgcolor: 'background.default' }}>
@@ -367,19 +315,15 @@ export function AppShell({
         </Stack>
 
         <Stack spacing={1} sx={{ px: 1, pt: 1.5, borderTop: '1px solid var(--rs-rail-border)' }}>
-          {showSyncChip ? (
-            <Chip
-              size="small"
-              color={syncChipColor}
-              label={syncChipLabel}
-              onClick={
-                syncStatus.conflictCount > 0 ? () => setConflictDialogOpen(true) : undefined
-              }
-              sx={{ alignSelf: 'flex-start' }}
-            />
-          ) : null}
+          <Chip
+            size="small"
+            color={statusChip.color}
+            label={statusChip.label}
+            onClick={statusChip.onClick}
+            sx={{ alignSelf: 'flex-start' }}
+          />
           <Typography variant="caption" noWrap sx={{ color: 'var(--rs-rail-muted)' }}>
-            {user ? user.email : 'Offline Library Mode'}
+            {user?.email}
           </Typography>
         </Stack>
       </Drawer>
@@ -406,16 +350,12 @@ export function AppShell({
             >
               RecallStack
             </Typography>
-            {showSyncChip ? (
-              <Chip
-                size="small"
-                color={syncChipColor}
-                label={syncChipLabel}
-                onClick={
-                  syncStatus.conflictCount > 0 ? () => setConflictDialogOpen(true) : undefined
-                }
-              />
-            ) : null}
+            <Chip
+              size="small"
+              color={statusChip.color}
+              label={statusChip.label}
+              onClick={statusChip.onClick}
+            />
           </Toolbar>
         </AppBar>
 
@@ -491,49 +431,12 @@ export function AppShell({
         </BottomNavigation>
       </Paper>
 
-      <ConfirmPendingSignOutDialog
-        open={pendingSignOutConfirm}
-        pendingCount={syncStatus.pendingCount}
-        onCancel={cancelSignOut}
-        onConfirm={confirmDiscardSignOut}
-      />
-
       <ConflictResolverDialog
         open={conflictDialogOpen}
-        conflicts={conflicts}
+        conflict={onlineConflict}
         onClose={() => setConflictDialogOpen(false)}
         onResolve={resolveConflict}
       />
-
-      <Snackbar
-        open={Boolean(toast)}
-        autoHideDuration={toast?.actionLabel ? null : 4000}
-        onClose={dismissToast}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-      >
-        {toast ? (
-          <Alert
-            severity={toast.severity ?? 'info'}
-            onClose={dismissToast}
-            action={
-              toast.actionLabel && toast.onAction ? (
-                <Button
-                  color="inherit"
-                  size="small"
-                  onClick={() => {
-                    toast.onAction?.();
-                    dismissToast();
-                  }}
-                >
-                  {toast.actionLabel}
-                </Button>
-              ) : undefined
-            }
-          >
-            {toast.message}
-          </Alert>
-        ) : undefined}
-      </Snackbar>
     </Box>
   );
 }

@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { CursorInvalidError, IdCollisionError, ItemQuotaExceededError } from '@recallstack/db';
 import {
   ITEM_SIZE_CAPS,
+  RECALLSTACK_LEGAL_DOCS,
   clientErrorLogSchema,
   createItemSchema,
   exportQuerySchema,
@@ -44,9 +45,41 @@ export interface ApiDeps {
   inviteCode?: string;
   minSyncProtocol?: number;
   dailyEmbeddingLimit?: number;
+  androidPackageName?: string;
+  androidSha256Fingerprints?: string[];
   waitUntil: (promise: Promise<unknown>) => void;
   authHandler: (req: Request) => Promise<Response>;
   getSession: (headers: Headers) => Promise<{ user: AuthUser } | null>;
+}
+
+/**
+ * Build Google Play / Android App Links Digital Asset Links verification payload.
+ */
+export function buildAssetLinksPayload(
+  packageName: string,
+  sha256Fingerprints: readonly string[],
+): Array<{
+  relation: string[];
+  target: {
+    namespace: 'android_app';
+    package_name: string;
+    sha256_cert_fingerprints: string[];
+  };
+}> {
+  const normalized = sha256Fingerprints.map((fp) => fp.trim().toUpperCase()).filter(Boolean);
+  if (normalized.length === 0) {
+    return [];
+  }
+  return [
+    {
+      relation: ['delegate_permission/common.handle_all_urls'],
+      target: {
+        namespace: 'android_app',
+        package_name: packageName,
+        sha256_cert_fingerprints: normalized,
+      },
+    },
+  ];
 }
 
 type Variables = {
@@ -164,7 +197,12 @@ export function createApp(deps: ApiDeps) {
 
   // App-version sync protocol check (X-02)
   app.use('*', async (c, next) => {
-    if (c.req.path === '/api/health' || c.req.path.startsWith('/api/auth/')) {
+    if (
+      c.req.path === '/api/health' ||
+      c.req.path === '/api/legal' ||
+      c.req.path.startsWith('/api/well-known/') ||
+      c.req.path.startsWith('/api/auth/')
+    ) {
       await next();
       return;
     }
@@ -215,9 +253,48 @@ export function createApp(deps: ApiDeps) {
     }
   });
 
-  // Invite-only signup guard BEFORE Better Auth (SEC-01)
+  // Public Legal & Verification endpoints (Terms of Service, Privacy Policy, Digital Asset Links)
+  app.get('/legal', (c) => {
+    c.header('Cache-Control', 'public, max-age=300');
+    return c.json(RECALLSTACK_LEGAL_DOCS);
+  });
+
+  app.get('/well-known/assetlinks.json', (c) => {
+    c.header('Cache-Control', 'public, max-age=300');
+    return c.json(
+      buildAssetLinksPayload(
+        deps.androidPackageName ?? 'dev.recallstack.app',
+        deps.androidSha256Fingerprints ?? [],
+      ),
+    );
+  });
+
+  // Email signup guard BEFORE Better Auth: invite policy + legal consent validation (SEC-01)
   app.post('/auth/sign-up/email', async (c, next) => {
-    if (deps.allowPublicSignup) {
+    let bodyInvite = '';
+    let termsAccepted: boolean | undefined;
+    try {
+      const clone = c.req.raw.clone();
+      const parsed = (await clone.json()) as { inviteCode?: string; termsAccepted?: unknown };
+      bodyInvite = String(parsed.inviteCode ?? '');
+      if (typeof parsed.termsAccepted === 'boolean') {
+        termsAccepted = parsed.termsAccepted;
+      }
+    } catch {
+      bodyInvite = '';
+    }
+
+    if (termsAccepted === false) {
+      return apiError(
+        c,
+        400,
+        'LEGAL_CONSENT_REQUIRED',
+        'You must accept the Terms of Service and Privacy Policy to create an account.',
+      );
+    }
+
+    const publicSignupAllowed = deps.allowPublicSignup ?? !deps.inviteCode;
+    if (publicSignupAllowed) {
       await next();
       return;
     }
@@ -230,14 +307,6 @@ export function createApp(deps: ApiDeps) {
       );
     }
 
-    let bodyInvite = '';
-    try {
-      const clone = c.req.raw.clone();
-      const parsed = (await clone.json()) as { inviteCode?: string };
-      bodyInvite = String(parsed.inviteCode ?? '');
-    } catch {
-      bodyInvite = '';
-    }
     const provided = c.req.header('x-invite-code')?.trim() || bodyInvite.trim();
     if (!provided || !constantTimeMatch(provided, deps.inviteCode)) {
       return apiError(c, 403, 'INVITE_REQUIRED', 'Valid invite code required to register.');
@@ -254,7 +323,12 @@ export function createApp(deps: ApiDeps) {
   // Protect all application routes: verify session + enforce Origin CSRF on cookie mutations (SEC-04)
   app.use('*', async (c, next) => {
     const path = c.req.path;
-    if (path === '/api/health' || path.startsWith('/api/auth/')) {
+    if (
+      path === '/api/health' ||
+      path === '/api/legal' ||
+      path.startsWith('/api/well-known/') ||
+      path.startsWith('/api/auth/')
+    ) {
       await next();
       return;
     }
@@ -596,6 +670,7 @@ export function createApp(deps: ApiDeps) {
       quality: parsed.data.quality,
       idempotencyKey: parsed.data.idempotencyKey,
       reviewedAt: parsed.data.reviewedAt,
+      scheduler: parsed.data.scheduler,
     });
 
     if (!updated) {

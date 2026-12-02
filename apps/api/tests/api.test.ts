@@ -60,6 +60,8 @@ interface TestHarnessOptions {
   inviteCode?: string;
   minSyncProtocol?: number;
   dailyEmbeddingLimit?: number;
+  androidPackageName?: string;
+  androidSha256Fingerprints?: string[];
   embedder?: Embedder;
   pingImpl?: () => Promise<boolean>;
   searchVectorFallback?: boolean;
@@ -147,6 +149,8 @@ async function createTestHarness(opts: TestHarnessOptions = {}) {
     inviteCode: opts.inviteCode,
     minSyncProtocol: opts.minSyncProtocol ?? 2,
     dailyEmbeddingLimit: opts.dailyEmbeddingLimit ?? 500,
+    androidPackageName: opts.androidPackageName,
+    androidSha256Fingerprints: opts.androidSha256Fingerprints,
     waitUntil: (promise) => {
       pendingTasks.push(promise);
     },
@@ -285,6 +289,66 @@ describe('RecallStack API security & resilience contracts', () => {
     expect(goodInvite.status).toBe(200);
     expect(hInvite.authHandler).toHaveBeenCalledTimes(1);
     await hInvite.close();
+
+    // Open email signup when public access enabled; explicit termsAccepted=false rejected cleanly
+    const hPublic = await createTestHarness({ allowPublicSignup: true });
+    const rejectedConsent = await hPublic.app.request('http://api.recallstack.test/api/auth/sign-up/email', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: TRUSTED_ORIGIN },
+      body: JSON.stringify({
+        email: 'consent@example.com',
+        password: 'password123',
+        name: 'Consent Check',
+        termsAccepted: false,
+      }),
+    });
+    expect(rejectedConsent.status).toBe(400);
+    expect(((await rejectedConsent.json()) as { error: { code: string } }).error.code).toBe(
+      'LEGAL_CONSENT_REQUIRED',
+    );
+
+    const openOk = await hPublic.app.request('http://api.recallstack.test/api/auth/sign-up/email', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: TRUSTED_ORIGIN },
+      body: JSON.stringify({
+        email: 'open@example.com',
+        password: 'password123',
+        name: 'Open User',
+        termsAccepted: true,
+      }),
+    });
+    expect(openOk.status).toBe(200);
+    await hPublic.close();
+  }, 20_000);
+
+  it('serves public legal documents and Digital Asset Links verification manifest', async () => {
+    const h = await createTestHarness({
+      androidPackageName: 'dev.recallstack.app',
+      androidSha256Fingerprints: ['AA:BB:CC:DD'],
+    });
+
+    const legalRes = await h.app.request('http://api.recallstack.test/api/legal');
+    expect(legalRes.status).toBe(200);
+    const legalBody = (await legalRes.json()) as {
+      version: string;
+      termsOfService: { sections: unknown[] };
+      privacyPolicy: { sections: unknown[] };
+      apkVerificationNotice: { sections: unknown[] };
+    };
+    expect(legalBody.version).toBeTruthy();
+    expect(legalBody.termsOfService.sections.length).toBeGreaterThanOrEqual(3);
+    expect(legalBody.privacyPolicy.sections.length).toBeGreaterThanOrEqual(3);
+    expect(legalBody.apkVerificationNotice.sections.length).toBeGreaterThanOrEqual(1);
+
+    const assetRes = await h.app.request('http://api.recallstack.test/api/well-known/assetlinks.json');
+    expect(assetRes.status).toBe(200);
+    const assetBody = (await assetRes.json()) as Array<{
+      target: { package_name: string; sha256_cert_fingerprints: string[] };
+    }>;
+    expect(assetBody).toHaveLength(1);
+    expect(assetBody[0]?.target.package_name).toBe('dev.recallstack.app');
+    expect(assetBody[0]?.target.sha256_cert_fingerprints).toEqual(['AA:BB:CC:DD']);
+    await h.close();
   }, 20_000);
 
   it('SEC-04 & X-02 & SEC-06: enforces Origin CSRF check, 426 protocol skew, and 256 KB body caps', async () => {
@@ -653,6 +717,34 @@ describe.each(['cookie', 'bearer'] as const)('PGlite PostgreSQL parity flow (%s 
     expect(reviewRes.status).toBe(200);
     const reviewedItem = ((await reviewRes.json()) as { item: { masteryLevel: string; version: number } }).item;
     expect(reviewedItem.masteryLevel).toBe('practicing');
+
+    // FSRS-6 server review parity & idempotent replay
+    const fsrsReviewRes = await h.request(`/api/review/${itemId}`, {
+      authMode,
+      method: 'POST',
+      body: JSON.stringify({
+        quality: 5,
+        scheduler: 'fsrs',
+        idempotencyKey: `review-fsrs-${authMode}-1`,
+      }),
+    });
+    expect(fsrsReviewRes.status).toBe(200);
+    const fsrsItem = ((await fsrsReviewRes.json()) as { item: { version: number; repetitions: number } }).item;
+    expect(fsrsItem.version).toBe(reviewedItem.version + 1);
+    expect(fsrsItem.repetitions).toBeGreaterThanOrEqual(1);
+
+    const fsrsReplayRes = await h.request(`/api/review/${itemId}`, {
+      authMode,
+      method: 'POST',
+      body: JSON.stringify({
+        quality: 5,
+        scheduler: 'fsrs',
+        idempotencyKey: `review-fsrs-${authMode}-1`,
+      }),
+    });
+    expect(fsrsReplayRes.status).toBe(200);
+    const fsrsReplay = ((await fsrsReplayRes.json()) as { item: { version: number } }).item;
+    expect(fsrsReplay.version).toBe(fsrsItem.version);
 
     // Tracker stats reflect review & overdueItems array
     const statsRes = await h.request('/api/tracker/stats?tz=Asia/Kolkata', { authMode });

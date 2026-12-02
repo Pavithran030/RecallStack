@@ -1,11 +1,13 @@
 import {
   ITEM_SIZE_CAPS,
   isUuid,
+  scheduleReview,
   uuidv7,
   type CreateItemInput,
   type HeatmapDay,
   type RecallItem,
   type ReviewQuality,
+  type SchedulerKind,
   type SearchMatchReason,
   type SearchResultItem,
   type SyncPullChange,
@@ -18,7 +20,7 @@ import {
 import { and, desc, eq, isNull, lte, ne, sql } from 'drizzle-orm';
 import type { RecallDb } from './client.js';
 import { toRecallItem } from './mappers.js';
-import { clientErrors, items, user as usersTable } from './schema.js';
+import { clientErrors, items, reviewLogs, user as usersTable } from './schema.js';
 
 export class IdCollisionError extends Error {
   constructor() {
@@ -474,8 +476,97 @@ export function createScopedRepository(db: RecallDb, userId: string) {
     quality: ReviewQuality;
     idempotencyKey: string;
     reviewedAt?: string;
+    scheduler?: SchedulerKind;
   }): Promise<RecallItem | null> => {
-    const reviewedAtIso = params.reviewedAt ? new Date(params.reviewedAt).toISOString() : new Date().toISOString();
+    const nowMs = Date.now();
+    const minMs = nowMs - 14 * 86_400_000;
+    const requestedMs = params.reviewedAt ? Date.parse(params.reviewedAt) : nowMs;
+    const clampedMs = Number.isNaN(requestedMs)
+      ? nowMs
+      : Math.min(Math.max(requestedMs, minMs), nowMs);
+    const reviewedAtDate = new Date(clampedMs);
+    const reviewedAtIso = reviewedAtDate.toISOString();
+
+    if (params.scheduler === 'fsrs') {
+      return await db.transaction(async (tx) => {
+        const [existingLog] = await tx
+          .select({ itemId: reviewLogs.itemId })
+          .from(reviewLogs)
+          .where(
+            and(
+              eq(reviewLogs.userId, userId),
+              eq(reviewLogs.idempotencyKey, params.idempotencyKey),
+            ),
+          )
+          .limit(1);
+
+        if (existingLog) {
+          const [replayRow] = await tx
+            .select(itemPublicColumns)
+            .from(items)
+            .where(
+              and(
+                eq(items.id, existingLog.itemId),
+                eq(items.userId, userId),
+                isNull(items.deletedAt),
+              ),
+            )
+            .limit(1);
+          return replayRow ? toRecallItem(replayRow) : null;
+        }
+
+        const [existingRow] = await tx
+          .select(itemPublicColumns)
+          .from(items)
+          .where(
+            and(
+              eq(items.id, params.itemId),
+              eq(items.userId, userId),
+              isNull(items.deletedAt),
+            ),
+          )
+          .limit(1);
+
+        if (!existingRow) return null;
+
+        const current = toRecallItem(existingRow);
+        const scheduled = scheduleReview(current, params.quality, 'fsrs', reviewedAtDate, {
+          fuzz: false,
+        });
+
+        await tx
+          .insert(reviewLogs)
+          .values({
+            itemId: current.id,
+            userId,
+            idempotencyKey: params.idempotencyKey,
+            quality: params.quality,
+            previousMastery: current.masteryLevel,
+            newMastery: scheduled.masteryLevel,
+            previousInterval: current.interval,
+            newInterval: scheduled.interval,
+            reviewedAt: reviewedAtDate,
+          })
+          .onConflictDoNothing();
+
+        const [updated] = await tx
+          .update(items)
+          .set({
+            easinessFactor: scheduled.easinessFactor,
+            interval: scheduled.interval,
+            repetitions: scheduled.repetitions,
+            masteryLevel: scheduled.masteryLevel,
+            lastReviewedAt: reviewedAtDate,
+            nextReviewAt: new Date(scheduled.nextReviewAt),
+            version: sql`${items.version} + 1`,
+          })
+          .where(and(eq(items.id, current.id), eq(items.userId, userId)))
+          .returning(itemPublicColumns);
+
+        return updated ? toRecallItem(updated) : null;
+      });
+    }
+
     const result = await db.execute(sql`
       SELECT
         id, user_id, client_id, type, title, content, code_snippet, language, tags, pinned, collection, template, private,

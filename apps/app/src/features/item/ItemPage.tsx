@@ -56,7 +56,6 @@ export function ItemPage({
     togglePin,
     toggleChecklistTask,
     deleteItem,
-    setConflictDialogOpen,
     showToast,
   } = useRecall();
 
@@ -103,7 +102,7 @@ export function ItemPage({
         <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
           <Typography variant="h2">Note Not Found</Typography>
           <Typography color="text.secondary">
-            This note may have been deleted or not yet synced to this device.
+            This note may have been deleted from your online account.
           </Typography>
           <Button startIcon={<ArrowBackIcon />} variant="outlined" onClick={() => onNavigate('/vault')}>
             Back to Library
@@ -150,7 +149,7 @@ export function ItemPage({
   const handleDelete = async () => {
     await deleteItem(item.id);
     setConfirmDelete(false);
-    showToast({ message: 'Note moved to deleted tombstones.', severity: 'info' });
+    showToast({ message: 'Note deleted from your library.', severity: 'info' });
     onNavigate('/vault');
   };
 
@@ -204,19 +203,6 @@ export function ItemPage({
           )}
         </Stack>
       </Stack>
-
-      {item.syncState === 'conflict' ? (
-        <Alert
-          severity="warning"
-          action={
-            <Button color="inherit" size="small" onClick={() => setConflictDialogOpen(true)}>
-              Resolve
-            </Button>
-          }
-        >
-          This note has a sync conflict with the server.
-        </Alert>
-      ) : null}
 
       <Grid container spacing={3} sx={{ alignItems: 'flex-start' }}>
         <Grid size={{ xs: 12, md: 8 }}>
