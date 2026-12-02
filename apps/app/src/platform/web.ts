@@ -1,6 +1,6 @@
 import type { PlatformCapabilities } from './types.js';
 
-export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.2.0';
+export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.0.0';
 export const SYNC_PROTOCOL_VERSION = 2;
 
 export function createWebPlatform(): PlatformCapabilities {
